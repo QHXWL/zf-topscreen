@@ -13,6 +13,9 @@ battery level:
 
 A reading outside 0–100 is ignored and the last valid value stays on the display.
 
+<p align="center"><img src="docs/images/zf-top-display-84.webp" width="420" alt="Nikon Zf top display showing 84 (battery 84 %) with zf-topbatt"></p>
+<p align="center"><em>Zf top display with zf-topbatt: battery at 84 %.</em></p>
+
 The module only changes those two digits; it adds nothing to the rear LCD, EVF, or HDMI output.
 It can be loaded together with other modules, including a separate rear-LCD/EVF battery module.
 
