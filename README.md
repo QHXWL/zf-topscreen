@@ -224,6 +224,7 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | Nikon Zf C 3.01 with Fenestra (real camera), battery mode | passed |
 | v0.2.0 on a real camera: burst and shots-left values right, but the decimal point stayed dark (`7.0` read as `70`); fixed in v0.3.0 by giving the point the digits' attribute | found on camera |
 | v0.3.0 (zf-topscreen) on a real camera: decimal point lit | passed |
+| zf-qemu, v0.3.1 burst speed: the MCU drew `7.0` (CH NEF), `7.8` (CH JPEG), `7.0` / `7.8` (CH extended + HLG) with the point; ` 1`, ` 5`, ` 7` (CL), `11`, `14`, `15`, `30` and `--` unchanged | passed |
 
 ## Disclaimer
 

@@ -198,6 +198,7 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | 尼康 Zf C 3.01 + Fenestra（真机），电量模式 | 通过 |
 | v0.2.0 真机：连拍速度和剩余张数的数值正确，但小数点不亮（`7.0` 显示成 `70`）；v0.3.0 让小数点使用数字的属性，已修复 | 真机发现 |
 | v0.3.0（zf-topscreen）真机：小数点点亮 | 通过 |
+| zf-qemu，v0.3.1 连拍速度：MCU 绘制出带小数点的 `7.0`（CH NEF）、`7.8`（CH JPEG）、`7.0` / `7.8`（CH 扩展 + HLG）；` 1`、` 5`、` 7`（CL）、`11`、`14`、`15`、`30` 和 `--` 不变 | 通过 |
 
 ## 免责声明
 
