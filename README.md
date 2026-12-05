@@ -211,6 +211,7 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | Hook sites, stub joins and top-display code match the C 3.01 firmware (stock EG and two Fenestra cores) | passed (`tools/generate_payload.py --eg …`) |
 | Only one routine in the image builds the kind-5 message | passed (same tool) |
 | `.wlm` package validation for `zf-c301` | passed |
+| Visible strings use only characters the camera font draws in every UI language (the Chinese, Japanese and Korean fonts lack `$ & ' < = ? @ \ ^ _` `` ` `` `j q { \| } ~`); v0.3.2 changed the hint `FL = 100%` to `FL: 100%` | passed |
 | Host unit test `tests/test_display.c`: every burst-speed table row (all three shutters, NEF / JPEG, HLG, C15, C30, self-timer on / off phases, unknown values) and the shots-left / buffer formats (`0.0` flashing, `0.1`, `1.2`, `9.9`, `10`, `12`, `99`, ` 7`, `43`, `--`); burst below 10 fps as `x.y` with the point (`7.0`, `7.8`, `8.2`, `9.4`, `6.5`, `8.3`) | passed |
 | zf-qemu with the real body-MCU firmware drawing the panel, battery mode: hooks installed after activation; battery value replaces the aperture and stays through aperture changes (f/16, f/1.2, f/5.6), the photo/movie switch, menu open/close and playback (the panel itself is off while playback is shown, as on stock firmware) | passed |
 | zf-qemu, panel segments for `FL`, ` 7`, `--`, `42`, `63` (from forced mailbox values and forced battery readings 100 / 7 / 63); battery 255 ignored | passed |

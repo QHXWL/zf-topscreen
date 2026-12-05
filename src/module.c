@@ -354,7 +354,7 @@ static FxResult submit_ui(const FxServiceModule *api, uint32_t st) {
         c.option_count = DISP_COUNT; c.value = disp_mode;
         if (preflight_err) c.flags &= ~(uint32_t)FX_UI_ENABLED;
         copy_str(c.label, sizeof(c.label), "Top display");
-        copy_str(c.text, sizeof(c.text), "FL = 100%, burst in fps");
+        copy_str(c.text, sizeof(c.text), "FL: 100%, burst in fps");
         copy_str(c.options[0], sizeof(c.options[0]), "Aperture (stock)");
         copy_str(c.options[1], sizeof(c.options[1]), "Battery %");
         copy_str(c.options[2], sizeof(c.options[2]), "Burst speed");
