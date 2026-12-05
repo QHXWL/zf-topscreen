@@ -9,7 +9,7 @@ lets you choose what it shows instead:
 | Mode (menu **Top display**) | What the top display shows | Example |
 |---|---|---|
 | `Battery %` (default) | battery level | `84`, `FL` = 100 % |
-| `Burst speed` | frames per second of the current release mode and settings; the self-timer delay, flashing | ` 8`, `14`, `30` |
+| `Burst speed` | frames per second of the current release mode and settings; the self-timer delay, flashing | `7.8`, `14`, `30` |
 | `Shots left (K)` | shots left on the card in thousands; the buffer while the shutter is half-pressed | `1.2`, `12`; `43` |
 | `Aperture (stock)` | the aperture, as without the module | `5.6` |
 
@@ -44,23 +44,23 @@ stays on the display.
 ### Burst speed
 
 The frame rate (frames per second) that the current settings give, using the fixed combinations
-listed in Nikon's Zf reference manual, shown as a whole number (rounded to the nearest; the
-manual's figure in brackets):
+listed in Nikon's Zf reference manual. Rates below 10 fps show the decimal point, as in the
+manual:
 
 | Release mode and shutter | NEF (RAW), NEF + JPEG/HEIF | JPEG or HEIF |
 |---|---|---|
 | S (single frame) | `--` | `--` |
 | CL | ` 1`–` 7`, the d1 *CL mode shooting speed* | same |
-| CH, mechanical shutter | ` 7` (7.0) | ` 8` (7.8) |
-| CH, electronic front-curtain shutter | ` 8` (8.2) | ` 9` (9.4) |
-| CH, electronic shutter (silent mode) | ` 7` (6.5) | `10` |
+| CH, mechanical shutter | `7.0` | `7.8` |
+| CH, electronic front-curtain shutter | `8.2` | `9.4` |
+| CH, electronic shutter (silent mode) | `6.5` | `10` |
 | CH extended (H+), mechanical or electronic front-curtain | `11` | `14` |
-| CH extended (H+), electronic shutter | ` 8` (8.3) | `15` |
+| CH extended (H+), electronic shutter | `8.3` | `15` |
 | C15 | `15` | `15` |
 | C30 | `30` | `30` |
 | Self-timer | c2 *Self-timer delay*, flashing: ` 2`, ` 5`, `10`, `20` | same |
 
-- Burst speed never uses the decimal point.
+- CL shows a whole number (` 5`) without the point; 10 fps and above show two digits (`14`).
 - With *Tone mode* set to HLG, CH extended runs at the CH rates, as in the manual.
 - The shutter is the one the camera is using now, so with d6 *Shutter type* = Auto the rate
   follows the shutter the camera picks. Silent mode uses the electronic shutter.
@@ -211,12 +211,12 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | Hook sites, stub joins and top-display code match the C 3.01 firmware (stock EG and two Fenestra cores) | passed (`tools/generate_payload.py --eg …`) |
 | Only one routine in the image builds the kind-5 message | passed (same tool) |
 | `.wlm` package validation for `zf-c301` | passed |
-| Host unit test `tests/test_display.c`: every burst-speed table row (all three shutters, NEF / JPEG, HLG, C15, C30, self-timer on / off phases, unknown values) and the shots-left / buffer formats (`0.0` flashing, `0.1`, `1.2`, `9.9`, `10`, `12`, `99`, ` 7`, `43`, `--`) | passed |
+| Host unit test `tests/test_display.c`: every burst-speed table row (all three shutters, NEF / JPEG, HLG, C15, C30, self-timer on / off phases, unknown values) and the shots-left / buffer formats (`0.0` flashing, `0.1`, `1.2`, `9.9`, `10`, `12`, `99`, ` 7`, `43`, `--`); burst below 10 fps as `x.y` with the point (`7.0`, `7.8`, `8.2`, `9.4`, `6.5`, `8.3`) | passed |
 | zf-qemu with the real body-MCU firmware drawing the panel, battery mode: hooks installed after activation; battery value replaces the aperture and stays through aperture changes (f/16, f/1.2, f/5.6), the photo/movie switch, menu open/close and playback (the panel itself is off while playback is shown, as on stock firmware) | passed |
 | zf-qemu, panel segments for `FL`, ` 7`, `--`, `42`, `63` (from forced mailbox values and forced battery readings 100 / 7 / 63); battery 255 ignored | passed |
 | zf-qemu, "Aperture (stock)": display returns to `5.6` with its decimal point | passed |
 | zf-qemu, remembered choice: menu change writes the first save file; after a power cycle it is applied before the hooks are installed; newest of 7 files wins; after a module restart the RAM copy wins | passed |
-| zf-qemu, burst speed: the MCU drew `--` (S and unknown values), ` 1`, ` 5`, ` 7` (CL), ` 7`, ` 8` (CH NEF / JPEG), `11`, `14` (CH extended NEF / JPEG), ` 7`, ` 8` (CH extended + HLG), `15` (C15), `30` (C30); self-timer delays 2 / 5 / 10 / 20 s flash; a `zfts0000.sel` with `m=2` is applied at start. The firmware recomputes the shutter-in-use value, so the EFCS and electronic rows are covered by the host test | passed |
+| zf-qemu, burst speed (v0.3.0, whole numbers): the MCU drew `--` (S and unknown values), ` 1`, ` 5`, ` 7` (CL), ` 7`, ` 8` (CH NEF / JPEG), `11`, `14` (CH extended NEF / JPEG), ` 7`, ` 8` (CH extended + HLG), `15` (C15), `30` (C30); self-timer delays 2 / 5 / 10 / 20 s flash; a `zfts0000.sel` with `m=2` is applied at start. The firmware recomputes the shutter-in-use value, so the EFCS and electronic rows are covered by the host test | passed |
 | zf-qemu, shots-left inputs: with RAW the settings store held 87 shots left / buffer 43 and the rear counter showed `87` / `r043`; with JPEG fine 246 / 50 and `246` / `r050`; the half-press byte followed the shutter's half-press contact | passed |
 | zf-qemu, shots left: the MCU drew `0.1` for 87 shots, `43` (buffer) while the half-press contact was held and `0.1` again after release; forced counts 1,234 → `1.2`, 12,345 → `12`, 0 → the blank phase of the flashing `0.0` | passed |
 | zf-qemu, decimal point: the dot sent to the MCU carries the digits' attribute, 3 by default and 1 after forcing the camera's digit attribute to 1; the panel drew the point in both states | passed |

@@ -22,7 +22,7 @@
  * Menu "Top display": Aperture (stock) / Battery % / Burst speed / Shots left (K).
  *
  * Burst speed: the frame rate the current settings give, from the Zf reference manual
- * (fixed combinations, fps; shown rounded to the nearest whole number, 7.8 -> 8, 6.5 -> 7): CL = d1 setting (1..7); CH NEF 7.0 / EFCS 8.2 / electronic 6.5,
+ * (fixed combinations, fps; below 10 shown as x.y with the decimal point, 7.8 / 6.5; CL and 10+ whole): CL = d1 setting (1..7); CH NEF 7.0 / EFCS 8.2 / electronic 6.5,
  * JPEG-HEIF 7.8 / 9.4 / 10; CH extended NEF 11 / 11 / 8.3, JPEG-HEIF 14 / 14 / 15 (HLG: CH
  * rates); C15 15; C30 30. S shows "--". Self-timer: the c2 delay (2 / 5 / 10 / 20), flashing.
  * Inputs are C3.01 Data Store u32 items (static descriptors 0x43DC37C8 + index * 0x18, same
@@ -34,7 +34,7 @@
  * Shots left: remaining shots in thousands, "x.y" with the decimal point always on (x = 1000s,
  * y = 100s, rounded down: 1234 -> 1.2; 1..199 -> 0.1, never 0.0 while a shot is left; 0 ->
  * "0.0" flashing); from 10000 two digits without the point (12345 -> 12, max 99).
- * The point is the only one the module lights; the stub gives it the digits' attribute. While the shutter is half-pressed: the buffer ("r" count) as a whole
+ * The point (burst x.y and shots x.y) is the only one the module lights; the stub gives it the digits' attribute. While the shutter is half-pressed: the buffer ("r" count) as a whole
  * number, 1 digit = 1 shot (blank + digit below 10, max 99). Inputs: Data Store #2666 remaining
  * shots (0x0A03E5C6AC), #2668 buffer (0x0A03E5C6B4), and the half-press byte of the live HUD
  * state 0x0A0341C9B0 + 0x3F, the byte the rear counter formatter (0x4042BCF0) tests to switch
@@ -247,9 +247,10 @@ static uint64_t mailbox_burst(uint32_t code) {
         return mailbox_chars(s >= 10u ? s / 10u : CH_BLANK, s % 10u, 0u);
     }
     uint32_t f = code & 0xffffu;
-    if (code == BURST_NONE || f == 0u || f >= 995u) return mailbox_chars(CH_DASH, CH_DASH, 0u);
-    f = (f + 5u) / 10u;                                         /* whole fps, nearest: 7.8 -> 8 */
-    return mailbox_chars(f >= 10u ? f / 10u : CH_BLANK, f % 10u, 0u);
+    if (code == BURST_NONE || f == 0u || f >= 1000u) return mailbox_chars(CH_DASH, CH_DASH, 0u);
+    if (f >= 100u) return mailbox_chars(f / 100u, (f / 10u) % 10u, 0u);       /* 10..99 fps: "14" */
+    if (code & BURST_WHOLE) return mailbox_chars(CH_BLANK, f / 10u, 0u);    /* CL: " 5" */
+    return mailbox_chars(f / 10u, f % 10u, 1u);                              /* "7.8": dot lit */
 }
 
 static uint32_t shots_from_reads(void) {

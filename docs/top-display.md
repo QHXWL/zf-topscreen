@@ -91,7 +91,8 @@ The PTP still-capture-mode getter (`0x4085ADD0`, table `0x43ECF424`) reads the s
 release-mode items. The d6 *Shutter type* setting itself is item #1135 (`0x0A03E4EBDC`: 0
 mechanical, 1 EFCS, 2 Auto); the module uses #2565 instead, so Auto follows the camera's choice.
 
-Burst speed is shown as a whole number (the manual's rate rounded to the nearest) and never uses the dot.
+Burst speed below 10 fps is `x.y` with the dot (mailbox byte 6 = 1, e.g. `7.8`); CL and rates of
+10 fps and above are whole numbers without the dot.
 The self-timer delay flashes by alternating the characters with two blanks (`0xFF`) every 0.5 s;
 entry B re-sends on each change.
 

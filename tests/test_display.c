@@ -4,7 +4,7 @@
  *
  * Checks every row of the burst-speed table (all shutter types, NEF / JPEG, HLG, C15, C30,
  * self-timer, unknown values) and the shots-left / buffer formats against the MCU font codes.
- * Burst speed is whole numbers only (no point); shots left below 10,000 sets the point (byte 6 = 1).
+ * Burst speed below 10 fps shows x.y with the point (byte 6 = 1), CL and 10+ fps whole; shots left below 10,000 sets the point (byte 6 = 1).
  */
 #include <stdio.h>
 #include "module.c"
@@ -29,13 +29,13 @@ int main(void) {
     const unsigned B = 0xff, D = 0x65;
     burst("S", 0,0,1,0,0,0,0,0, D,D,0);
     burst("CL 1", 1,0,0,0,0,0,0,0, B,1,0); burst("CL 7", 1,0,0,6,0,0,0,0, B,7,0);
-    burst("CH NEF mech 7.0", 1,0,1,0,0,1,0,0, B,7,0); burst("CH NEF efcs 8.2", 1,0,1,0,1,1,0,0, B,8,0);
-    burst("CH NEF elec 6.5", 1,0,1,0,2,1,0,0, B,7,0); burst("CH JPG mech 7.8", 1,0,1,0,0,0,0,0, B,8,0);
-    burst("CH JPG efcs 9.4", 1,0,1,0,1,0,0,0, B,9,0); burst("CH JPG elec 10", 1,0,1,0,2,0,0,0, 1,0,0);
+    burst("CH NEF mech 7.0", 1,0,1,0,0,1,0,0, 7,0,1); burst("CH NEF efcs 8.2", 1,0,1,0,1,1,0,0, 8,2,1);
+    burst("CH NEF elec 6.5", 1,0,1,0,2,1,0,0, 6,5,1); burst("CH JPG mech 7.8", 1,0,1,0,0,0,0,0, 7,8,1);
+    burst("CH JPG efcs 9.4", 1,0,1,0,1,0,0,0, 9,4,1); burst("CH JPG elec 10", 1,0,1,0,2,0,0,0, 1,0,0);
     burst("CH+ NEF mech 11", 1,0,2,0,0,1,0,0, 1,1,0); burst("CH+ NEF efcs 11", 1,0,2,0,1,1,0,0, 1,1,0);
-    burst("CH+ NEF elec 8.3", 1,0,2,0,2,1,0,0, B,8,0); burst("CH+ JPG mech 14", 1,0,2,0,0,0,0,0, 1,4,0);
+    burst("CH+ NEF elec 8.3", 1,0,2,0,2,1,0,0, 8,3,1); burst("CH+ JPG mech 14", 1,0,2,0,0,0,0,0, 1,4,0);
     burst("CH+ JPG efcs 14", 1,0,2,0,1,0,0,0, 1,4,0); burst("CH+ JPG elec 15", 1,0,2,0,2,0,0,0, 1,5,0);
-    burst("CH+ JPG elec HLG 10", 1,0,2,0,2,0,1,0, 1,0,0); burst("CH+ NEF efcs HLG 8.2", 1,0,2,0,1,1,1,0, B,8,0);
+    burst("CH+ JPG elec HLG 10", 1,0,2,0,2,0,1,0, 1,0,0); burst("CH+ NEF efcs HLG 8.2", 1,0,2,0,1,1,1,0, 8,2,1);
     burst("C15", 1,0,6,0,0,0,0,0, 1,5,0); burst("C30", 1,0,3,0,0,1,0,0, 3,0,0);
     burst("timer 2", 1,1,1,0,0,0,0,0, B,2,0); burst("timer 20", 0,1,0,0,0,0,0,3, 2,0,0);
     burst("timer bad delay", 1,1,1,0,0,0,0,9, D,D,0); burst("sub 9", 1,0,9,0,0,0,0,0, D,D,0);
