@@ -63,3 +63,6 @@ from outside is cleared at the start of the next cycle).
 - Mailbox at `0x4127E080`, 8 bytes, written by the module in one 8-byte store:
   `"TABT"` + left + right + dot attribute + digit-attribute override (0 = keep stock), or
   `"TABR"` = return to the stock characters.
+- Remembered choice (module only, the stub never reads it): 8 bytes at cave `+0x1F8`
+  (`0x4127E1F8`), `"TBSL"` + choice (0 aperture, 1 battery). It survives a module restart and is
+  zero after a power cycle; when present it wins over the newest `FENESTRA/zftbNNNN.sel`.

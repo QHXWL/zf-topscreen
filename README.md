@@ -60,6 +60,12 @@ Page **Top display battery**:
   takes effect within about half a second.
 - **Status**: current battery value and whether both hooks are live.
 
+The choice is remembered across power-off. Each change creates a small file
+`FENESTRA/zftbNNNN.sel` (for example `zftb0003.sel`, text `zf-topbatt m=0`); at start the
+newest one is applied before the hooks are installed. Fenestra's card access can only create
+files, so older ones stay; you may delete them on a computer (keep the newest). After a module
+restart without a power-off the module keeps the choice it had in memory.
+
 When Fenestra stops the module, it puts the aperture back on the display and removes its hooks.
 
 ## How it works
@@ -84,8 +90,9 @@ The module reads the battery level (`BatteryCheckService` percentage) twice a se
 passes the two characters to the stub through an 8-byte mailbox. Details:
 [docs/top-display.md](docs/top-display.md).
 
-Resources: Fenestra services `core.translation` and `core.machine`, one 4 KiB code page
-(`0x4127E000`), no memory allocation, default stacks.
+Resources: Fenestra services `core.translation`, `core.machine` and `card.files` (optional: without
+it the choice is not remembered), one 4 KiB code page (`0x4127E000`), no memory allocation,
+default stacks.
 
 ## Build
 
@@ -115,6 +122,7 @@ firmware is included here.
 | zf-qemu with the real body-MCU firmware drawing the panel: hooks installed after activation; battery value replaces the aperture and stays through aperture changes (f/16, f/1.2, f/5.6), the photo/movie switch, menu open/close and playback (the panel itself is off while playback is shown, as on stock firmware) | passed |
 | zf-qemu, panel segments for `FL`, ` 7`, `--`, `42`, `63` (from forced mailbox values and forced battery readings 100 / 7 / 63); battery 255 ignored | passed |
 | zf-qemu, "Aperture (stock)": display returns to `5.6` with its decimal point | passed |
+| zf-qemu, remembered choice: menu change writes `zftb0000.sel`; after a power cycle it is applied before the hooks are installed; newest of 7 files wins; after a module restart the RAM copy wins | passed |
 | Nikon Zf C 3.01 with Fenestra (real camera) | passed |
 
 ## Disclaimer

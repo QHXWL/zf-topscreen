@@ -21,6 +21,13 @@
  * address is only read. Menu "Top display": Battery % / Aperture (stock).
  * STOP: mailbox "TABR" (restore), hook A off, wait (<= 1.5 s) until the stock characters are
  * back on the display, hook B off, mailbox 0.
+ *
+ * The "Top display" choice is remembered (card.files can only create files, so newest wins):
+ * every change creates FENESTRA/zftbNNNN.sel ("zf-topbatt m=N", NNNN = 4 hex digits, next free).
+ * At start, after the preflight and before the hooks are armed, the newest file is found with an
+ * exponential + binary search and applied. A copy of the choice is also kept in the module's own
+ * cave page past the stub (SELRAM_OFF); it survives a module restart but not a power cycle, and
+ * when present it wins over the file. Without card.files the module runs, it just forgets.
  */
 #include "fenestra_sdk.h"
 #include "fenestra_translation.h"
@@ -36,6 +43,10 @@ enum { UI_PAGE_ID = 1u, UI_MODE_ID = 2u, UI_STATUS_ID = 3u };
 #define ZF_DRAM_MAX     UINT64_C(0x0a40000000)
 #define ZF_PAR_PA_MASK  UINT64_C(0x0000fffffffff000)
 #define SOURCE_WORD     UINT64_C(0x0a02adb608)   /* aligned; bytes 4 / 6 = stock left / right char */
+#define SELRAM_OFF      0x1f8u                     /* cave offset of the RAM copy of the choice */
+#define SELRAM_MAGIC    UINT32_C(0x4c534254)       /* "TBSL" | choice << 32 */
+#define SEL_MAX_SEQ     0xffffu
+_Static_assert(ZF_TOPBATT_PAYLOAD_BYTES <= SELRAM_OFF && SELRAM_OFF + 8u <= 0x1000u, "SEL RAM word outside the stub");
 
 /* MCU top-display font codes (ExMCU table 0x08050670 -> 7-segment font 0x0805076A). */
 #define CH_BLANK 0xffu
@@ -46,6 +57,8 @@ enum { UI_PAGE_ID = 1u, UI_MODE_ID = 2u, UI_STATUS_ID = 3u };
 enum {
     ST_OPEN_TRANS = 0u, ST_OPEN_MACH,
     ST_PROBE_CAVE, ST_PROBE_CAVE_W, ST_PROBE_HOOK, ST_PROBE_HOOK_W, ST_READ_HOOK,
+    ST_READ_SELRAM, ST_OPEN_FILES, ST_SEL_PROBE, ST_SEL_PROBE_CLOSE, ST_SEL_READ_OPEN, ST_SEL_READ,
+    ST_SEL_READ_CLOSE, ST_SAVE_OPEN, ST_SAVE_WRITE, ST_SAVE_CLOSE, ST_WRITE_SELRAM, ST_STOP_CLOSE_FILE,
     ST_DECL_CAVE, ST_OPEN_CAVE, ST_UPLOAD_CAVE, ST_CLEAN_CAVE, ST_SYNC_CAVE,
     ST_WRITE_HOOK, ST_CLEAN_HOOK, ST_SYNC_HOOK,
     ST_UI_QUERY, ST_UI_PAGE, ST_UI_MODE, ST_UI_STATUS,
@@ -64,6 +77,9 @@ static uint32_t want_word;
 static uint32_t show_battery = 1u;
 static uint32_t sample_a, battery_pct = BATT_UNKNOWN;
 static uint64_t mbox_cur, mbox_want, next_poll_ms, stop_deadline, body_chars;
+static uint64_t files_handle, file_handle;
+static uint32_t sel_from_ram, sel_k, sel_phase, sel_last1, sel_first_missing, sel_next, sel_tries;
+static uint32_t save_pending, selram_pending, save_err, setup_selram;
 
 static void copy_str(char *d, uint32_t cap, const char *s) {
     uint32_t i = 0u;
@@ -83,6 +99,62 @@ static int valid_dram_pa(uint64_t par, uint64_t va, uint64_t *out) {
     if (pa < ZF_DRAM_MIN || pa >= ZF_DRAM_MAX - 0x1000u) return 0;
     *out = pa;
     return 1;
+}
+
+/* ---- remembered choice: FENESTRA/zftbNNNN.sel, newest wins (same scheme as the other Zf modules) */
+static void sel_name(char *name, uint32_t seq) {          /* name: >= 13 bytes */
+    static const char hex[] = "0123456789abcdef";
+    name[0] = 'z'; name[1] = 'f'; name[2] = 't'; name[3] = 'b';
+    for (uint32_t i = 0u; i < 4u; ++i) name[4u + i] = hex[(seq >> (12u - 4u * i)) & 0xfu];
+    name[8] = '.'; name[9] = 's'; name[10] = 'e'; name[11] = 'l'; name[12] = '\0';
+}
+
+/* Exponential probe 0,1,2,4,... then binary search between the last existing and the first missing
+ * sequence number. Returns 1 if sel_k is the next number to probe, 0 when the search is done
+ * (sel_last1 = newest existing + 1, 0 = none). */
+static int sel_probe_result(int exists) {
+    if (exists) sel_last1 = sel_k + 1u; else sel_first_missing = sel_k;
+    if (sel_phase == 0u) {
+        if (exists) {
+            uint32_t nk = sel_k ? sel_k * 2u : 1u;
+            if (nk <= SEL_MAX_SEQ) { sel_k = nk; return 1; }
+            sel_first_missing = SEL_MAX_SEQ + 1u;
+        }
+        sel_phase = 1u;
+    }
+    if (sel_last1 == 0u) return 0;
+    if (sel_first_missing - (sel_last1 - 1u) > 1u) { sel_k = ((sel_last1 - 1u) + sel_first_missing) / 2u; return 1; }
+    return 0;
+}
+
+static uint32_t sel_format(char *t, uint32_t cap) {       /* "zf-topbatt m=N\n" */
+    uint32_t n = append(t, 0u, cap, "zf-topbatt m=");
+    if (n + 2u < cap) { t[n++] = (char)('0' + (show_battery ? 1 : 0)); t[n++] = '\n'; t[n] = '\0'; }
+    return n;
+}
+
+static int sel_parse(const uint8_t *b, uint32_t n) {
+    static const char tag[] = "zf-topbatt";
+    for (uint32_t i = 0u; i + 1u < sizeof(tag); ++i) if (i >= n || b[i] != (uint8_t)tag[i]) return 0;
+    for (uint32_t i = sizeof(tag) - 1u; i + 2u < n; ++i)
+        if (b[i] == 'm' && b[i + 1u] == '=' && (b[i + 2u] == '0' || b[i + 2u] == '1')) {
+            show_battery = b[i + 2u] == '1';
+            return 1;
+        }
+    return 0;
+}
+
+static FxResult file_call(const FxServiceModule *api, uint32_t op, uint32_t mode, const char *name,
+                          uint64_t handle, uint32_t bytes, const char *tail, uint32_t tail_n) {
+    uint8_t pkt[sizeof(FxFileRequest) + 32u];
+    FxFileRequest fr;
+    for (uint32_t i = 0u; i < sizeof(fr); ++i) ((uint8_t *)&fr)[i] = 0u;
+    fr.mode = mode; fr.handle = handle; fr.bytes = bytes;
+    if (name) copy_str(fr.name, (uint32_t)sizeof(fr.name), name);
+    if (tail_n > 32u) tail_n = 32u;
+    for (uint32_t i = 0u; i < sizeof(fr); ++i) pkt[i] = ((const uint8_t *)&fr)[i];
+    for (uint32_t i = 0u; i < tail_n; ++i) pkt[sizeof(fr) + i] = (uint8_t)tail[i];
+    return fx_sdk_platform(&client, api, FX_BIND_CALL, files_handle, op, 0u, pkt, (uint32_t)sizeof(fr) + tail_n);
 }
 
 static uint64_t mailbox_show(uint32_t pct) {
@@ -118,7 +190,8 @@ static void status_text(char *out, uint32_t cap) {
         p = append(out, p, cap, n);
         p = append(out, p, cap, "% ");
     }
-    append(out, p, cap, hooks_live() == ZF_TOPBATT_HOOK_COUNT ? "| hooks live" : "| hooks off");
+    p = append(out, p, cap, hooks_live() == ZF_TOPBATT_HOOK_COUNT ? "- hooks live" : "- hooks off");
+    if (save_err) append(out, p, cap, " - not saved");
 }
 
 static FxResult submit_ui(const FxServiceModule *api, uint32_t st) {
@@ -191,7 +264,22 @@ static void stop_continue(uint64_t now) {
 
 static void begin_stop(uint64_t now) {
     stopping = 1u;
+    if (file_handle && files_handle) { stage = ST_STOP_CLOSE_FILE; return; }   /* never leave a file open */
     stop_continue(now);
+}
+
+/* After the SEL scan: store the RAM copy of the choice, then arm (ST_DECL_CAVE). */
+static void sel_scan_done(void) {
+    file_handle = 0u;
+    sel_next = sel_last1;
+    setup_selram = 1u;
+    stage = ST_WRITE_SELRAM;
+}
+
+static void sel_probe_step(int exists) {
+    if (sel_probe_result(exists)) { stage = ST_SEL_PROBE; return; }
+    if (sel_last1 && !sel_from_ram) stage = ST_SEL_READ_OPEN;
+    else sel_scan_done();
 }
 
 int fenestra_module_entry(const FxModuleServices *base) {
@@ -250,9 +338,68 @@ int fenestra_module_entry(const FxModuleServices *base) {
             hook_cur[sub_idx] = w;
             if (++sub_idx < ZF_TOPBATT_HOOK_COUNT) break;
             /* A live hook B without hook A is a valid leftover of a previous stop. */
-            stage = ST_DECL_CAVE;
+            stage = ST_READ_SELRAM;                     /* remembered choice before arming */
             break;
         }
+        case ST_READ_SELRAM:
+            if (ok && (uint32_t)reply.value[0] == SELRAM_MAGIC && (reply.value[0] >> 32) < 2u) {
+                show_battery = (uint32_t)(reply.value[0] >> 32);
+                sel_from_ram = 1u;                      /* module restart: RAM wins over the file */
+            }
+            stage = ST_OPEN_FILES;
+            break;
+        case ST_OPEN_FILES:
+            if (ok && reply.value[0]) {
+                files_handle = reply.value[0];
+                sel_k = sel_phase = sel_last1 = sel_first_missing = 0u;
+                stage = ST_SEL_PROBE;
+            } else {
+                sel_scan_done();                        /* no card.files: run without memory */
+            }
+            break;
+        case ST_SEL_PROBE:
+            if (ok && reply.value[0]) { file_handle = reply.value[0]; stage = ST_SEL_PROBE_CLOSE; }
+            else sel_probe_step(0);
+            break;
+        case ST_SEL_PROBE_CLOSE:
+            file_handle = 0u;
+            sel_probe_step(1);
+            break;
+        case ST_SEL_READ_OPEN:
+            if (ok && reply.value[0]) { file_handle = reply.value[0]; stage = ST_SEL_READ; }
+            else sel_scan_done();
+            break;
+        case ST_SEL_READ:
+            if (ok && reply.bytes > 0u) (void)sel_parse(reply.data, reply.bytes);
+            stage = ST_SEL_READ_CLOSE;
+            break;
+        case ST_SEL_READ_CLOSE:
+            sel_scan_done();
+            break;
+        case ST_WRITE_SELRAM:
+            if (ok) selram_pending = 0u;
+            if (setup_selram) { setup_selram = 0u; stage = ST_DECL_CAVE; }
+            else stage = ST_IDLE;
+            break;
+        case ST_SAVE_OPEN:
+            if (ok && reply.value[0]) { file_handle = reply.value[0]; stage = ST_SAVE_WRITE; }
+            else if (++sel_next <= SEL_MAX_SEQ && ++sel_tries < 8u) stage = ST_SAVE_OPEN;   /* taken: next number */
+            else { save_err = 1u; save_pending = 0u; stage = ST_SYNC_STATUS; }
+            break;
+        case ST_SAVE_WRITE:
+            save_err = ok ? 0u : 1u;
+            stage = ST_SAVE_CLOSE;
+            break;
+        case ST_SAVE_CLOSE:
+            file_handle = 0u;
+            ++sel_next;
+            save_pending = 0u;
+            stage = ST_SYNC_STATUS;
+            break;
+        case ST_STOP_CLOSE_FILE:
+            file_handle = 0u;
+            stop_continue(now);
+            break;
         case ST_DECL_CAVE:
             if (ok || reply.result == FX_STATE) stage = ST_OPEN_CAVE; else preflight_fail();
             break;
@@ -303,6 +450,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
                 FxUiEvent ev;
                 for (uint32_t i = 0u; i < sizeof(ev); ++i) ((uint8_t *)&ev)[i] = reply.data[i];
                 if (ev.event == FX_INPUT_CHANGE && ev.control == UI_MODE_ID && ev.value < 2u && !preflight_err) {
+                    if (show_battery != ev.value) { selram_pending = 1u; save_pending = files_handle != 0u; }
                     show_battery = ev.value;
                     next_poll_ms = 0u;                  /* apply at once */
                 } else if (ev.event == FX_INPUT_ACTIVATE && ev.control == UI_STATUS_ID) {
@@ -349,6 +497,11 @@ int fenestra_module_entry(const FxModuleServices *base) {
         if (!preflight_err && hooks_live() == ZF_TOPBATT_HOOK_COUNT && now >= next_poll_ms) {
             next_poll_ms = now + POLL_MS;
             stage = ST_SAMPLE_1;
+        } else if (selram_pending && pa_cave) {
+            stage = ST_WRITE_SELRAM;
+        } else if (save_pending && files_handle) {
+            sel_tries = 0u;
+            stage = ST_SAVE_OPEN;
         } else {
             stage = ST_EVENTS;
         }
@@ -362,6 +515,29 @@ int fenestra_module_entry(const FxModuleServices *base) {
     case ST_PROBE_HOOK:   (void)translate(api, zf_topbatt_hook_vas[sub_idx], FX_TRANSLATE_EL1_READ); break;
     case ST_PROBE_HOOK_W: (void)translate(api, hook_pas[sub_idx], FX_TRANSLATE_EL1_WRITE); break;
     case ST_READ_HOOK:    (void)machine(api, FX_MACHINE_READ, zf_topbatt_hook_vas[sub_idx], 0u, 4u); break;
+    case ST_READ_SELRAM:  (void)machine(api, FX_MACHINE_READ, ZF_TOPBATT_CAVE_VA + SELRAM_OFF, 0u, 8u); break;
+    case ST_WRITE_SELRAM:
+        (void)machine(api, FX_MACHINE_WRITE, pa_cave + SELRAM_OFF,
+                      (uint64_t)SELRAM_MAGIC | ((uint64_t)(show_battery ? 1u : 0u) << 32), 8u);
+        break;
+    case ST_OPEN_FILES:   (void)fx_sdk_open(&client, api, "card.files", 1u); break;
+    case ST_SEL_PROBE: case ST_SEL_READ_OPEN: case ST_SAVE_OPEN: {
+        char nm[16];
+        sel_name(nm, stage == ST_SEL_PROBE ? sel_k : stage == ST_SEL_READ_OPEN ? sel_last1 - 1u : sel_next);
+        (void)file_call(api, FX_FILE_OPEN, stage == ST_SAVE_OPEN ? FX_FILE_CREATE_EXCLUSIVE : FX_FILE_READ_ONLY,
+                        nm, 0u, 0u, 0, 0u);
+        break;
+    }
+    case ST_SEL_READ:     (void)file_call(api, FX_FILE_READ, 0u, 0, file_handle, 32u, 0, 0u); break;
+    case ST_SAVE_WRITE: {
+        char t[32];
+        uint32_t n = sel_format(t, sizeof(t));
+        (void)file_call(api, FX_FILE_WRITE, 0u, 0, file_handle, n, t, n);
+        break;
+    }
+    case ST_SEL_PROBE_CLOSE: case ST_SEL_READ_CLOSE: case ST_SAVE_CLOSE: case ST_STOP_CLOSE_FILE:
+        (void)file_call(api, FX_FILE_CLOSE, 0u, 0, file_handle, 0u, 0, 0u);
+        break;
     case ST_DECL_CAVE: {
         FxBindingInfo b = { .kind = FX_BIND_TABLE, .abi = FX_CALL_BYTES, .version = 1u,
                             .flags = FX_BIND_READ | FX_BIND_WRITE, .capabilities = FX_SDK_NATIVE,
