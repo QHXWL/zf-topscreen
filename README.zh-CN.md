@@ -3,17 +3,17 @@
 # zf-topscreen — 在尼康 Zf 顶部显示屏上显示电量、连拍速度和剩余张数
 
 一个用于 **尼康 Zf（固件 C 3.01）** 的 [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` 模块
-（模块文件 `zf-topbatt.wlm`，模块 id `zf-topbatt`）。Zf 机身顶部的两位数段码显示屏平时显示光圈值。这个模块让你选择改为显示什么：
+（模块文件 `zf-topscreen.wlm`，模块 id `zf-topscreen`；早期版本名为 `zf-topbatt`）。Zf 机身顶部的两位数段码显示屏平时显示光圈值。这个模块让你选择改为显示什么：
 
 | 模式（菜单 **Top display**） | 顶部显示屏显示的内容 | 示例 |
 |---|---|---|
 | `Battery %`（默认） | 电池电量 | `84`，`FL` = 100 % |
-| `Burst speed` | 当前释放模式和设置下的每秒幅数；自拍时闪烁显示自拍延迟 | `7.8`、`14`、`30` |
+| `Burst speed` | 当前释放模式和设置下的每秒幅数；自拍时闪烁显示自拍延迟 | ` 8`、`14`、`30` |
 | `Shots left (K)` | 存储卡剩余张数（以千张为单位）；半按快门时显示缓存 | `1.2`、`12`；`43` |
 | `Aperture (stock)` | 光圈值，与不装模块时相同 | `5.6` |
 
-<p align="center"><img src="docs/images/zf-top-display-84.webp" width="420" alt="装有 zf-topbatt 的尼康 Zf 顶部显示屏显示 84（电量 84 %）"></p>
-<p align="center"><em>装有 zf-topbatt 的 Zf 顶部显示屏：电量 84 %。</em></p>
+<p align="center"><img src="docs/images/zf-top-display-84.webp" width="420" alt="装有 zf-topscreen 的尼康 Zf 顶部显示屏显示 84（电量 84 %）"></p>
+<p align="center"><em>装有 zf-topscreen 的 Zf 顶部显示屏：电量 84 %。</em></p>
 
 模块只改变这两位字符和小数点，不会在背屏、EVF 或 HDMI 输出上绘制任何内容。在相机更新顶部显示屏的
 所有模式下都有效（拍照和视频、所有曝光模式、菜单、更换镜头和改变光圈），并且可以和其他模块同时加载，
@@ -38,22 +38,22 @@
 
 ### 连拍速度（Burst speed）
 
-当前设置下的连拍速度（每秒幅数），取自尼康 Zf 参考说明书中列出的固定组合：
+当前设置下的连拍速度（每秒幅数），取自尼康 Zf 参考说明书中列出的固定组合，以整数显示（四舍五入；括号内为说明书中的数值）：
 
 | 释放模式和快门 | NEF（RAW）、NEF + JPEG/HEIF | JPEG 或 HEIF |
 |---|---|---|
 | S（单张拍摄） | `--` | `--` |
 | CL | ` 1`–` 7`，即 d1 *CL 模式拍摄速度* | 同左 |
-| CH，机械快门 | `7.0` | `7.8` |
-| CH，电子前帘快门 | `8.2` | `9.4` |
-| CH，电子快门（静音模式） | `6.5` | `10` |
+| CH，机械快门 | ` 7`（7.0） | ` 8`（7.8） |
+| CH，电子前帘快门 | ` 8`（8.2） | ` 9`（9.4） |
+| CH，电子快门（静音模式） | ` 7`（6.5） | `10` |
 | CH 扩展（H+），机械快门或电子前帘快门 | `11` | `14` |
-| CH 扩展（H+），电子快门 | `8.3` | `15` |
+| CH 扩展（H+），电子快门 | ` 8`（8.3） | `15` |
 | C15 | `15` | `15` |
 | C30 | `30` | `30` |
 | 自拍 | c2 *自拍延迟*，闪烁显示：` 2`、` 5`、`10`、`20` | 同左 |
 
-- 低于 10 的速度使用显示屏的小数点（`7.8`）；CL 显示整数。
+- 连拍速度从不使用小数点。
 - *色调模式*为 HLG 时，CH 扩展按 CH 的速度拍摄，与说明书一致。
 - 快门取相机当前实际使用的快门，所以 d6 *快门类型*为"自动"时，速度跟随相机选择的快门。
   静音模式使用电子快门。
@@ -94,29 +94,33 @@ C 3.01 指令（或它自己之前装的挂钩）时才继续。否则它会在�
 
 ## 安装
 
-1. 从 [Releases](../../releases) 页面下载 `zf-topbatt.wlm`（或按下文自行编译）。
-2. 把它复制到存储卡上的 `FENESTRA/zf-topbatt.wlm`。
+1. 从 [Releases](../../releases) 页面下载 `zf-topscreen.wlm`（或按下文自行编译）。
+2. 把它复制到存储卡上的 `FENESTRA/zf-topscreen.wlm`。
    在 macOS 上复制时不要带扩展属性，并删除 AppleDouble 文件——Fenestra 会把
-   `._zf-topbatt.wlm` 当作模块，只要存在这种文件就拒绝加载模块：
+   `._zf-topscreen.wlm` 当作模块，只要存在这种文件就拒绝加载模块：
    ```sh
-   COPYFILE_DISABLE=1 cp -X zf-topbatt.wlm "/Volumes/<card>/FENESTRA/"
+   COPYFILE_DISABLE=1 cp -X zf-topscreen.wlm "/Volumes/<card>/FENESTRA/"
    find "/Volumes/<card>/FENESTRA" -name '._*' -delete
    ```
 3. 照常在相机上启动 Fenestra。大约半秒内顶部显示屏就会切换为电池电量（或你上次选择的模式）。
 
-要停用它，把文件改名为 `zf-topbatt.wlm.disabled`，或使用 Fenestra 的模块管理器。
+要停用它，把文件改名为 `zf-topscreen.wlm.disabled`，或使用 Fenestra 的模块管理器。
+
+**从 `zf-topbatt`（v0.1.0 / v0.2.0）升级：** 从 `FENESTRA/` 中删除 `zf-topbatt.wlm`，或把它改名为
+`zf-topbatt.wlm.disabled`；两个模块挂钩同一段显示代码，只能启用一个。所选模式改存到新文件
+（`zftsNNNN.sel`）；旧的 `zftbNNNN.sel` 文件会被忽略，可以删除。
 
 ## 菜单
 
-Fenestra 菜单中的页面 **Top display battery**（相机上的菜单文字为英文）：
+Fenestra 菜单中的页面 **Top screen**（相机上的菜单文字为英文）：
 
 - **Top display**：`Aperture (stock)`、`Battery %`（默认）、`Burst speed` 或 `Shots left (K)`。
   更改后大约半秒内生效。
 - **Status**：当前显示的值（电量、连拍速度、自拍延迟、剩余张数或缓存），以及两个挂钩是否都已生效。
   显示 "not saved" 表示所选模式没能写入存储卡。
 
-所选模式在关机后仍会保留。每次更改都会新建一个小文件 `FENESTRA/zftbNNNN.sel`
-（例如 `zftb0003.sel`，内容 `zf-topbatt m=3`；0 = 光圈，1 = 电量，2 = 连拍速度，3 = 剩余张数）；
+所选模式在关机后仍会保留。每次更改都会新建一个小文件 `FENESTRA/zftsNNNN.sel`
+（例如 `zfts0003.sel`，内容 `zf-topscreen m=3`；0 = 光圈，1 = 电量，2 = 连拍速度，3 = 剩余张数）；
 启动时在安装挂钩之前应用编号最新的那个。Fenestra 的存储卡访问只能新建文件，所以旧文件会保留；
 你可以在电脑上删除它们（保留最新的一个）。不关机而只重启模块时，模块沿用内存中的选择。
 
@@ -128,7 +132,7 @@ Fenestra 停止该模块时，模块会把光圈值恢复到显示屏上并移�
 （MCU 消息 family 8、kind 5），其中包含要显示的两个字符和小数点；微控制器在自己的七段字库中查找
 这些字符并驱动显示屏。
 
-模块安装两个单指令挂钩，跳转到一段 408 字节的桩代码。桩代码位于一页未使用、全为零的
+模块安装两个单指令挂钩，跳转到一段 428 字节的桩代码。桩代码位于一页未使用、全为零的
 DRAM 代码区（`0x4127E000`）：
 
 - **A**——位于构建 kind-5 消息的例程末尾（`0x40FE1698`）：用模块的字符覆盖光圈字符。
@@ -145,7 +149,7 @@ DRAM 代码区（`0x4127E000`）：
 | 连拍速度 | 固件设置存储中的八项：释放模式、自拍、连拍模式、CL 速度、当前快门、是否记录 RAW、色调模式、自拍延迟 | 每秒两次 |
 | 剩余张数 | 设置存储中的剩余张数和缓存数，以及相机自己的背屏计数器切换到 `r…` 时所用的半按字节 | 每秒五次 |
 
-模块把这些值转换成两个字符和小数点，通过一个 8 字节的邮箱交给桩代码。地址和编码见
+模块把这些值转换成两个字符和小数点，通过一个 8 字节的邮箱交给桩代码。桩代码用相机给数字的同一个属性点亮小数点（与原厂光圈显示相同），因此小数点与数字同时点亮。地址和编码见
 [docs/top-display.zh-CN.md](docs/top-display.zh-CN.md)。
 
 资源：Fenestra 服务 `core.translation`、`core.machine` 和 `card.files`（可选：没有它时不会记住所选模式），
@@ -161,9 +165,9 @@ DRAM 代码区（`0x4127E000`）：
 python3 tools/generate_payload.py --binutils-prefix aarch64-linux-gnu- --eg /path/to/zf-c301.eg.bin
 
 # 在 Fenestra 源码目录中
-mkdir -p modules/zf-topbatt && cp /path/to/zf-topscreen/src/* modules/zf-topbatt/
-python3 host/build_sdk_module.py modules/zf-topbatt/module.c \
-    --id zf-topbatt --target zf-c301 --output-dir build/zf-topbatt
+mkdir -p modules/zf-topscreen && cp /path/to/zf-topscreen/src/* modules/zf-topscreen/
+python3 host/build_sdk_module.py modules/zf-topscreen/module.c \
+    --id zf-topscreen --target zf-c301 --output-dir build/zf-topscreen
 ```
 
 `--eg` 需要一个你从自己的固件中提取的、已解密的 Zf C 3.01 EG 负载；本仓库不包含任何尼康固件。
@@ -178,20 +182,22 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 
 | 检查项 | 结果 |
 |---|---|
-| 挂钩位置、桩代码返回点和顶部显示相关代码与 C 3.01 固件一致 | 通过（`tools/generate_payload.py --eg …`） |
+| 挂钩位置、桩代码返回点和顶部显示相关代码与 C 3.01 固件一致（原厂 EG 和两个 Fenestra 核心） | 通过（`tools/generate_payload.py --eg …`） |
 | 镜像中只有一个例程构建 kind-5 消息 | 通过（同一工具） |
 | `zf-c301` 的 `.wlm` 包校验 | 通过 |
-| 主机单元测试 `tests/test_display.c`：连拍速度表的每一行（三种快门、NEF / JPEG、HLG、C15、C30、自拍闪烁的亮 / 灭两相、未知值）以及剩余张数 / 缓存格式（`0.0` 闪烁、`0.1`、`1.2`、`9.9`、`10`、`12`、`99`、` 7`、`43`、`--`） | 通过，48 项 |
+| 主机单元测试 `tests/test_display.c`：连拍速度表的每一行（三种快门、NEF / JPEG、HLG、C15、C30、自拍闪烁的亮 / 灭两相、未知值）以及剩余张数 / 缓存格式（`0.0` 闪烁、`0.1`、`1.2`、`9.9`、`10`、`12`、`99`、` 7`、`43`、`--`） | 通过 |
 | zf-qemu，由真实机身 MCU 固件绘制显示屏，电量模式：激活后挂钩生效；电量取代光圈，并在光圈变化（f/16、f/1.2、f/5.6）、拍照 / 视频切换、打开 / 关闭菜单和回放时保持不变（回放画面显示期间显示屏本身关闭，与原厂固件相同） | 通过 |
 | zf-qemu，显示屏段码 `FL`、` 7`、`--`、`42`、`63`（来自强制写入的邮箱值和强制电量读数 100 / 7 / 63）；读数 255 被忽略 | 通过 |
 | zf-qemu，"Aperture (stock)"：显示屏恢复为带小数点的 `5.6` | 通过 |
-| zf-qemu，记住选择：菜单更改写入 `zftb0000.sel`；关机重启后在安装挂钩前应用；7 个文件中最新的一个生效；模块重启后内存副本优先 | 通过 |
-| zf-qemu，连拍速度：MCU 绘制出 `--`（S 和未知值）、` 1`、` 5`、` 7`（CL）、`7.0`、`7.8`（CH）、`11`、`14`（CH 扩展 NEF / JPEG）、`7.0`、`7.8`（CH 扩展 + HLG）、`15`（C15）、`30`（C30）；自拍延迟 2 / 5 / 10 / 20 秒闪烁；启动时应用 `m=2` 文件。固件会重新计算当前快门的值，因此电子前帘和电子快门的行由主机测试覆盖 | 通过 |
+| zf-qemu，记住选择：菜单更改写入第一个保存文件；关机重启后在安装挂钩前应用；7 个文件中最新的一个生效；模块重启后内存副本优先 | 通过 |
+| zf-qemu，连拍速度：MCU 绘制出 `--`（S 和未知值）、` 1`、` 5`、` 7`（CL）、` 7`、` 8`（CH NEF / JPEG）、`11`、`14`（CH 扩展 NEF / JPEG）、` 7`、` 8`（CH 扩展 + HLG）、`15`（C15）、`30`（C30）；自拍延迟 2 / 5 / 10 / 20 秒闪烁；启动时应用 `m=2` 的 `zfts0000.sel`。固件会重新计算当前快门的值，因此电子前帘和电子快门的行由主机测试覆盖 | 通过 |
 | zf-qemu，剩余张数的输入：RAW 时设置存储中为剩余 87 张 / 缓存 43，背屏计数器显示 `87` / `r043`；JPEG 精细时为 246 / 50，显示 `246` / `r050`；半按字节跟随快门半按触点 | 通过 |
-| zf-qemu，剩余张数：87 张时 MCU 绘制出 `0.1`；按住快门半按触点时显示 `43`（缓存），松开后恢复 `0.1`；强制张数 1,234 → `1.2`，12,345 → `12`，0 → 闪烁 `0.0` 的空白相 | 通过 |
-| zf-qemu，菜单：连拍 → 电量 → 连拍 → 剩余张数 写入 `m=1`、`m=2`、`m=3` | 通过 |
+| zf-qemu，剩余张数：87 张时 MCU 绘制出 `0.1`；按住半按触点时显示 `43`（缓存），松开后恢复 `0.1`；强制张数 1,234 → `1.2`，12,345 → `12`，0 → 闪烁 `0.0` 的空白相 | 通过 |
+| zf-qemu，小数点：发给 MCU 的小数点带有数字的属性，默认为 3，把相机的数字属性强制为 1 后为 1；两种状态下显示屏都绘制出小数点 | 通过 |
+| zf-qemu，菜单：连拍 → 电量 → 连拍 → 剩余张数 写入 `zfts0001.sel` … `zfts0003.sel`（`m=1`、`m=2`、`m=3`） | 通过 |
 | 尼康 Zf C 3.01 + Fenestra（真机），电量模式 | 通过 |
-| 真机上的连拍速度和剩余张数 | 尚未测试 |
+| v0.2.0 真机：连拍速度和剩余张数的数值正确，但小数点不亮（`7.0` 显示成 `70`）；v0.3.0 让小数点使用数字的属性，已修复 | 真机发现 |
+| v0.3.0（zf-topscreen）真机 | 尚未测试 |
 
 ## 免责声明
 

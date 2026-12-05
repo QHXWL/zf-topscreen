@@ -1,4 +1,4 @@
-/* zf-topbatt.wlm -- battery percentage on the Nikon Zf top display (C3.01).
+/* zf-topscreen.wlm -- battery, burst speed or shots left on the Nikon Zf top display (C3.01).
  *
  * Built against WonderLantern/Fenestra v0.1.0-2-g67ca45f, target zf-c301. Needs a C3.01 EG whose
  * top-display code is unchanged; tools/generate_payload.py --eg checks an EG image.
@@ -22,7 +22,7 @@
  * Menu "Top display": Aperture (stock) / Battery % / Burst speed / Shots left (K).
  *
  * Burst speed: the frame rate the current settings give, from the Zf reference manual
- * (fixed combinations, fps): CL = d1 setting (1..7); CH NEF 7.0 / EFCS 8.2 / electronic 6.5,
+ * (fixed combinations, fps; shown rounded to the nearest whole number, 7.8 -> 8, 6.5 -> 7): CL = d1 setting (1..7); CH NEF 7.0 / EFCS 8.2 / electronic 6.5,
  * JPEG-HEIF 7.8 / 9.4 / 10; CH extended NEF 11 / 11 / 8.3, JPEG-HEIF 14 / 14 / 15 (HLG: CH
  * rates); C15 15; C30 30. S shows "--". Self-timer: the c2 delay (2 / 5 / 10 / 20), flashing.
  * Inputs are C3.01 Data Store u32 items (static descriptors 0x43DC37C8 + index * 0x18, same
@@ -32,9 +32,9 @@
  * tone mode #322 (1 HLG), self-timer delay #906 (0..3 = 2 / 5 / 10 / 20 s).
  *
  * Shots left: remaining shots in thousands, "x.y" with the decimal point always on (x = 1000s,
- * y = 100s, rounded down: 1234 -> 1.2; 1..199 -> 0.1; 0 -> "0.0" flashing); from 10000 two
- * digits without the point
- * (12345 -> 12, max 99). While the shutter is half-pressed: the buffer ("r" count) as a whole
+ * y = 100s, rounded down: 1234 -> 1.2; 1..199 -> 0.1, never 0.0 while a shot is left; 0 ->
+ * "0.0" flashing); from 10000 two digits without the point (12345 -> 12, max 99).
+ * The point is the only one the module lights; the stub gives it the digits' attribute. While the shutter is half-pressed: the buffer ("r" count) as a whole
  * number, 1 digit = 1 shot (blank + digit below 10, max 99). Inputs: Data Store #2666 remaining
  * shots (0x0A03E5C6AC), #2668 buffer (0x0A03E5C6B4), and the half-press byte of the live HUD
  * state 0x0A0341C9B0 + 0x3F, the byte the rear counter formatter (0x4042BCF0) tests to switch
@@ -43,7 +43,7 @@
  * back on the display, hook B off, mailbox 0.
  *
  * The "Top display" choice is remembered (card.files can only create files, so newest wins):
- * every change creates FENESTRA/zftbNNNN.sel ("zf-topbatt m=N", NNNN = 4 hex digits, next free).
+ * every change creates FENESTRA/zftsNNNN.sel ("zf-topscreen m=N", NNNN = 4 hex digits, next free).
  * At start, after the preflight and before the hooks are armed, the newest file is found with an
  * exponential + binary search and applied. A copy of the choice is also kept in the module's own
  * cave page past the stub (SELRAM_OFF); it survives a module restart but not a power cycle, and
@@ -91,7 +91,7 @@ static const uint16_t ch_fps10[2][2][3] = {
     { { 140u, 140u, 150u }, { 110u, 110u, 83u } }
 };
 #define BURST_NONE      0u                         /* "--" (S, or settings not recognised) */
-#define BURST_WHOLE     0x10000u                   /* | fps x 10: show as a whole number (CL) */
+#define BURST_WHOLE     0x10000u                   /* | fps x 10: an exact whole number (CL); status text */
 #define BURST_TIMER     0x20000u                   /* | seconds */
 _Static_assert(ZF_TOPBATT_PAYLOAD_BYTES <= SELRAM_OFF && SELRAM_OFF + 8u <= 0x1000u, "SEL RAM word outside the stub");
 
@@ -150,10 +150,10 @@ static int valid_dram_pa(uint64_t par, uint64_t va, uint64_t *out) {
     return 1;
 }
 
-/* ---- remembered choice: FENESTRA/zftbNNNN.sel, newest wins (same scheme as the other Zf modules) */
+/* ---- remembered choice: FENESTRA/zftsNNNN.sel, newest wins (same scheme as the other Zf modules) */
 static void sel_name(char *name, uint32_t seq) {          /* name: >= 13 bytes */
     static const char hex[] = "0123456789abcdef";
-    name[0] = 'z'; name[1] = 'f'; name[2] = 't'; name[3] = 'b';
+    name[0] = 'z'; name[1] = 'f'; name[2] = 't'; name[3] = 's';
     for (uint32_t i = 0u; i < 4u; ++i) name[4u + i] = hex[(seq >> (12u - 4u * i)) & 0xfu];
     name[8] = '.'; name[9] = 's'; name[10] = 'e'; name[11] = 'l'; name[12] = '\0';
 }
@@ -176,14 +176,14 @@ static int sel_probe_result(int exists) {
     return 0;
 }
 
-static uint32_t sel_format(char *t, uint32_t cap) {       /* "zf-topbatt m=N\n" */
-    uint32_t n = append(t, 0u, cap, "zf-topbatt m=");
+static uint32_t sel_format(char *t, uint32_t cap) {       /* "zf-topscreen m=N\n" */
+    uint32_t n = append(t, 0u, cap, "zf-topscreen m=");
     if (n + 2u < cap) { t[n++] = (char)('0' + disp_mode); t[n++] = '\n'; t[n] = '\0'; }
     return n;
 }
 
 static int sel_parse(const uint8_t *b, uint32_t n) {
-    static const char tag[] = "zf-topbatt";
+    static const char tag[] = "zf-topscreen";
     for (uint32_t i = 0u; i + 1u < sizeof(tag); ++i) if (i >= n || b[i] != (uint8_t)tag[i]) return 0;
     for (uint32_t i = sizeof(tag) - 1u; i + 2u < n; ++i)
         if (b[i] == 'm' && b[i + 1u] == '=' && b[i + 2u] >= '0' && b[i + 2u] < (uint8_t)('0' + DISP_COUNT)) {
@@ -247,10 +247,9 @@ static uint64_t mailbox_burst(uint32_t code) {
         return mailbox_chars(s >= 10u ? s / 10u : CH_BLANK, s % 10u, 0u);
     }
     uint32_t f = code & 0xffffu;
-    if (code == BURST_NONE || f == 0u || f >= 1000u) return mailbox_chars(CH_DASH, CH_DASH, 0u);
-    if (f >= 100u) return mailbox_chars(f / 100u, (f / 10u) % 10u, 0u);       /* 10..99 fps */
-    if (code & BURST_WHOLE) return mailbox_chars(CH_BLANK, f / 10u, 0u);    /* " 5" */
-    return mailbox_chars(f / 10u, f % 10u, 3u);                              /* "7.8": stock dot attribute */
+    if (code == BURST_NONE || f == 0u || f >= 995u) return mailbox_chars(CH_DASH, CH_DASH, 0u);
+    f = (f + 5u) / 10u;                                         /* whole fps, nearest: 7.8 -> 8 */
+    return mailbox_chars(f >= 10u ? f / 10u : CH_BLANK, f % 10u, 0u);
 }
 
 static uint32_t shots_from_reads(void) {
@@ -268,9 +267,10 @@ static uint64_t mailbox_shots(uint32_t code) {
         if (b > 99u) b = 99u;
         return mailbox_chars(b >= 10u ? b / 10u : CH_BLANK, b % 10u, 0u);   /* 1 digit = 1 shot */
     }
-    if (code == 0u) return flash_off ? mailbox_chars(CH_BLANK, CH_BLANK, 0u) : mailbox_chars(0u, 0u, 3u);  /* card full */
-    if (code < 100u) return mailbox_chars(0u, 1u, 3u);                   /* 1..99 -> "0.1", never 0.0 */
-    if (code < 10000u) return mailbox_chars(code / 1000u, (code / 100u) % 10u, 3u);   /* "1.2" */
+    /* Mailbox [6] != 0: dot on; the stub lights it with the digits' own attribute. */
+    if (code == 0u) return flash_off ? mailbox_chars(CH_BLANK, CH_BLANK, 0u) : mailbox_chars(0u, 0u, 1u);  /* card full */
+    if (code < 200u) return mailbox_chars(0u, 1u, 1u);                   /* 1..199 -> "0.1", never 0.0 */
+    if (code < 10000u) return mailbox_chars(code / 1000u, (code / 100u) % 10u, 1u);   /* "1.2" */
     uint32_t k = code / 1000u;
     if (k > 99u) k = 99u;
     return mailbox_chars(k / 10u, k % 10u, 0u);                          /* "12" = 12 K */
@@ -346,7 +346,7 @@ static FxResult submit_ui(const FxServiceModule *api, uint32_t st) {
     if (st == ST_UI_PAGE) {
         c.id = UI_PAGE_ID; c.kind = FX_UI_PAGE;
         if (ui_caps & FX_UI_CAP_ROOT) c.flags |= FX_UI_ROOT;
-        copy_str(c.label, sizeof(c.label), "Top display battery");
+        copy_str(c.label, sizeof(c.label), "Top screen");
         copy_str(c.text, sizeof(c.text), "Battery, burst, shots left");
     } else if (st == ST_UI_MODE) {
         c.id = UI_MODE_ID; c.parent = UI_PAGE_ID; c.kind = FX_UI_CHOICE;
@@ -717,11 +717,11 @@ int fenestra_module_entry(const FxModuleServices *base) {
         FxBindingInfo b = { .kind = FX_BIND_TABLE, .abi = FX_CALL_BYTES, .version = 1u,
                             .flags = FX_BIND_READ | FX_BIND_WRITE, .capabilities = FX_SDK_NATIVE,
                             .bytes = ZF_TOPBATT_PAYLOAD_BYTES, .address = pa_cave };
-        copy_str(b.name, sizeof(b.name), "zf.c301.topbatt.cave");
+        copy_str(b.name, sizeof(b.name), "zf.c301.topscreen.cave");
         (void)fx_sdk_declare(&client, api, &b);
         break;
     }
-    case ST_OPEN_CAVE:    (void)fx_sdk_open(&client, api, "zf.c301.topbatt.cave", 1u); break;
+    case ST_OPEN_CAVE:    (void)fx_sdk_open(&client, api, "zf.c301.topscreen.cave", 1u); break;
     case ST_UPLOAD_CAVE:
         (void)fx_sdk_platform(&client, api, FX_BIND_STORE, cave_handle, 0u, ZF_TOPBATT_PAYLOAD_BYTES,
                               zf_topbatt_payload, ZF_TOPBATT_PAYLOAD_BYTES);

@@ -23,7 +23,10 @@
  *          0x52424154 ("TABR") = restore: entry B re-sends until the stock chars are shown;
  *          anything else = stock behaviour
  *   [4] left char  [5] right char (MCU font: 0..9, 0x2A 'F', 0x30 'L', 0x65 '-', 0xFF blank)
- *   [6] decimal-point attribute (0 = off)
+ *   [6] decimal point: 0 = off; non-zero = on, with the attribute the camera gave the digits
+ *       (body +0x25), as stock does: 0x4088D054 sets the digit attributes and a non-zero dot
+ *       attribute to the same value, 1 (always lit) or 3 (lit while the MCU's display condition
+ *       holds), by camera state. A fixed 3 left the dot dark on a real body.
  *   [7] non-zero: digit attributes for body +0x25 / +0x27; 0 keeps stock
  */
         .extern JOIN_A                  /* 0x40FE169C (ld --defsym) */
@@ -44,12 +47,14 @@ _start:                                 /* entry A */
         strb    w10, [x20, #0x24]
         lsr     x10, x9, #40
         strb    w10, [x20, #0x26]
-        lsr     x10, x9, #48
-        strb    w10, [x20, #0x28]
         lsr     x10, x9, #56
-        cbz     w10, 1f
+        cbz     w10, 2f
         strb    w10, [x20, #0x25]
         strb    w10, [x20, #0x27]
+2:      ubfx    x10, x9, #48, #8        /* dot wanted? */
+        cbz     w10, 3f
+        ldrb    w10, [x20, #0x25]       /* on: same attribute as the digits */
+3:      strb    w10, [x20, #0x28]
 1:      str     x20, [x19]
         b       JOIN_A
 
@@ -71,8 +76,13 @@ entry_b:
         b.ne    1f
         ubfx    x12, x10, #32, #8       /* wanted left  */
         ubfx    x13, x10, #40, #8       /* wanted right */
-        ubfx    x14, x10, #48, #8       /* wanted dot   */
-        b       3f
+        ubfx    x14, x10, #48, #8       /* wanted dot: 0, or the digit attribute sent with it */
+        movz    x11, #0x6B88            /* last-sent body + 0x24 = 0x0A03F16B88 */
+        movk    x11, #0x03F1, lsl #16
+        movk    x11, #0x000A, lsl #32
+        cbz     w14, 4f
+        ldrb    w14, [x11, #1]          /* body +0x25 */
+        b       4f
 1:      movk    w11, #MAGIC_RESTORE_HI, lsl #16
         cmp     w10, w11
         b.ne    8f                      /* no request: stock behaviour only */
@@ -85,7 +95,7 @@ entry_b:
 3:      movz    x11, #0x6B88            /* last-sent body + 0x24 = 0x0A03F16B88 */
         movk    x11, #0x03F1, lsl #16
         movk    x11, #0x000A, lsl #32
-        ldrb    w15, [x11]
+4:      ldrb    w15, [x11]
         cmp     w15, w12
         b.ne    9f
         ldrb    w15, [x11, #2]

@@ -2,7 +2,7 @@
 
 # Nikon Zf C 3.01 top display: how it is driven
 
-Notes behind zf-topbatt. Addresses are EXPEED virtual addresses in the C 3.01 EG image (load base
+Notes behind zf-topscreen (module id `zf-topscreen`, formerly `zf-topbatt`). Addresses are EXPEED virtual addresses in the C 3.01 EG image (load base
 `0x40160000`) and body-MCU (ExMCU, Cortex-M4, flash base `0x08000000`) addresses. They were found
 by static disassembly and by watching memory writes in the zf-qemu emulator, which runs the
 camera's own MCU firmware next to the EXPEED firmware.
@@ -55,17 +55,18 @@ from outside is cleared at the start of the next cycle).
 ## Stub (src/stub.S)
 
 - Entry A replaces `str x20, [x19]` at `0x40FE1698`. `x20` holds the finished body. It copies the
-  mailbox characters to body `+0x24`, `+0x26` and the dot attribute to `+0x28`, performs the
+  mailbox characters to body `+0x24`, `+0x26`; if the mailbox asks for the dot it copies the
+  digits' attribute (body `+0x25`) to `+0x28`, else writes 0; then it performs the
   displaced store and branches back to `0x40FE169C`. It uses only `x9`, `x10` and the flags.
 - Entry B replaces `tbz w0, #0, 0x408851F8` at `0x408851E8`. A stock "changed" result is kept.
   Otherwise, for the record with id 5, it compares the characters last sent (body `+0x24/+0x26/+0x28`)
   with the wanted ones and, if they differ, continues on the stock "set dirty" path.
 - Mailbox at `0x4127E080`, 8 bytes, written by the module in one 8-byte store:
-  `"TABT"` + left + right + dot attribute + digit-attribute override (0 = keep stock), or
+  `"TABT"` + left + right + dot (0 off, non-zero on) + digit-attribute override (0 = keep stock), or
   `"TABR"` = return to the stock characters.
 - Remembered choice (module only, the stub never reads it): 8 bytes at cave `+0x1F8`
   (`0x4127E1F8`), `"TBSL"` + choice (0 aperture, 1 battery, 2 burst speed, 3 shots left). It survives a module restart and is
-  zero after a power cycle; when present it wins over the newest `FENESTRA/zftbNNNN.sel`.
+  zero after a power cycle; when present it wins over the newest `FENESTRA/zftsNNNN.sel`.
 
 ## Burst speed inputs
 
@@ -90,7 +91,7 @@ The PTP still-capture-mode getter (`0x4085ADD0`, table `0x43ECF424`) reads the s
 release-mode items. The d6 *Shutter type* setting itself is item #1135 (`0x0A03E4EBDC`: 0
 mechanical, 1 EFCS, 2 Auto); the module uses #2565 instead, so Auto follows the camera's choice.
 
-Rates below 10 fps use mailbox byte 6 = 3, the decimal-point attribute stock uses for `5.6`.
+Burst speed is shown as a whole number (the manual's rate rounded to the nearest) and never uses the dot.
 The self-timer delay flashes by alternating the characters with two blanks (`0xFF`) every 0.5 s;
 entry B re-sends on each change.
 
@@ -111,5 +112,15 @@ byte from the HUD state:
 
 In zf-qemu (RAW, H+) these read 87 / 43 and the rear counter showed `87` / `r043`; with JPEG fine
 246 / 50 and `246` / `r050`. The half-press byte followed MCU pin PG1 (release-half contact).
-Below 10,000 the mailbox carries the decimal-point attribute 3 (`x.y`), from 10,000 none. 1–199 shots give `0.1`;
+Below 10,000 the mailbox asks for the dot (`x.y`), from 10,000 not. 1–199 shots give `0.1`;
 0 shots alternate `0.0` with two blanks every 0.5 s.
+
+## Decimal-point attribute
+
+Stock never chooses the dot attribute on its own. The aperture table (`0x447D4368`, 6-byte entries)
+gives dot 1 or 0, and `0x4088D054` then sets the digit attributes (source `+0x15`, `+0x17`) and,
+if the dot is non-zero, the dot attribute (`+0x18`) to the same value: 1 (always lit) when camera
+state item `0x20` is 2 or 3 or item `0xE6` is 3, otherwise 3 (lit while the body MCU's display
+condition holds). v0.2.0 sent a fixed 3; zf-qemu lit it, but on a real Zf the dot stayed dark
+while the digits (stock attribute) were lit, so `7.0` read as `70`. Since v0.3.0 the stub copies
+the digits' attribute into the dot, exactly as stock does.

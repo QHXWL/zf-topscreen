@@ -3,20 +3,20 @@
 # zf-topscreen — battery, burst speed and shots left on the Nikon Zf top display
 
 A [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` module for the **Nikon Zf, firmware C 3.01**
-(module file `zf-topbatt.wlm`, module id `zf-topbatt`). The Zf's two-digit segment display on top of the camera normally shows the aperture. This module
+(module file `zf-topscreen.wlm`, module id `zf-topscreen`; earlier versions were called `zf-topbatt`). The Zf's two-digit segment display on top of the camera normally shows the aperture. This module
 lets you choose what it shows instead:
 
 | Mode (menu **Top display**) | What the top display shows | Example |
 |---|---|---|
 | `Battery %` (default) | battery level | `84`, `FL` = 100 % |
-| `Burst speed` | frames per second of the current release mode and settings; the self-timer delay, flashing | `7.8`, `14`, `30` |
+| `Burst speed` | frames per second of the current release mode and settings; the self-timer delay, flashing | ` 8`, `14`, `30` |
 | `Shots left (K)` | shots left on the card in thousands; the buffer while the shutter is half-pressed | `1.2`, `12`; `43` |
 | `Aperture (stock)` | the aperture, as without the module | `5.6` |
 
-<p align="center"><img src="docs/images/zf-top-display-84.webp" width="420" alt="Nikon Zf top display showing 84 (battery 84 %) with zf-topbatt"></p>
-<p align="center"><em>Zf top display with zf-topbatt: battery at 84 %.</em></p>
+<p align="center"><img src="docs/images/zf-top-display-84.webp" width="420" alt="Nikon Zf top display showing 84 (battery 84 %) with zf-topscreen"></p>
+<p align="center"><em>Zf top display with zf-topscreen: battery at 84 %.</em></p>
 
-The module only changes those two digits and their decimal point; it adds nothing to the rear
+The module only changes those two digits and the decimal point; it adds nothing to the rear
 LCD, EVF, or HDMI output. It works in every mode in which the camera updates the top display
 (photo and movie, all exposure modes, menus, lens and aperture changes), and it can be loaded
 together with other modules, including a separate rear-LCD/EVF battery module. The choice is
@@ -44,22 +44,23 @@ stays on the display.
 ### Burst speed
 
 The frame rate (frames per second) that the current settings give, using the fixed combinations
-listed in Nikon's Zf reference manual:
+listed in Nikon's Zf reference manual, shown as a whole number (rounded to the nearest; the
+manual's figure in brackets):
 
 | Release mode and shutter | NEF (RAW), NEF + JPEG/HEIF | JPEG or HEIF |
 |---|---|---|
 | S (single frame) | `--` | `--` |
 | CL | ` 1`–` 7`, the d1 *CL mode shooting speed* | same |
-| CH, mechanical shutter | `7.0` | `7.8` |
-| CH, electronic front-curtain shutter | `8.2` | `9.4` |
-| CH, electronic shutter (silent mode) | `6.5` | `10` |
+| CH, mechanical shutter | ` 7` (7.0) | ` 8` (7.8) |
+| CH, electronic front-curtain shutter | ` 8` (8.2) | ` 9` (9.4) |
+| CH, electronic shutter (silent mode) | ` 7` (6.5) | `10` |
 | CH extended (H+), mechanical or electronic front-curtain | `11` | `14` |
-| CH extended (H+), electronic shutter | `8.3` | `15` |
+| CH extended (H+), electronic shutter | ` 8` (8.3) | `15` |
 | C15 | `15` | `15` |
 | C30 | `30` | `30` |
 | Self-timer | c2 *Self-timer delay*, flashing: ` 2`, ` 5`, `10`, `20` | same |
 
-- Rates below 10 use the display's decimal point (`7.8`); CL shows a whole number.
+- Burst speed never uses the decimal point.
 - With *Tone mode* set to HLG, CH extended runs at the CH rates, as in the manual.
 - The shutter is the one the camera is using now, so with d6 *Shutter type* = Auto the rate
   follows the shutter the camera picks. Silent mode uses the electronic shutter.
@@ -106,22 +107,27 @@ shows "Preflight guard (stock kept)" on its page and leaves the camera untouched
 
 ## Install
 
-1. Download `zf-topbatt.wlm` from the [Releases](../../releases) page (or build it, below).
-2. Copy it to `FENESTRA/zf-topbatt.wlm` on the card.
+1. Download `zf-topscreen.wlm` from the [Releases](../../releases) page (or build it, below).
+2. Copy it to `FENESTRA/zf-topscreen.wlm` on the card.
    On macOS copy without extended attributes and remove AppleDouble files — Fenestra treats a
-   `._zf-topbatt.wlm` file as a module and refuses to load modules if one is present:
+   `._zf-topscreen.wlm` file as a module and refuses to load modules if one is present:
    ```sh
-   COPYFILE_DISABLE=1 cp -X zf-topbatt.wlm "/Volumes/<card>/FENESTRA/"
+   COPYFILE_DISABLE=1 cp -X zf-topscreen.wlm "/Volumes/<card>/FENESTRA/"
    find "/Volumes/<card>/FENESTRA" -name '._*' -delete
    ```
 3. Start Fenestra on the camera as usual. Within about half a second the top display switches
    to the battery level (or to the mode you chose last time).
 
-To disable it, rename the file to `zf-topbatt.wlm.disabled` or use Fenestra's module manager.
+To disable it, rename the file to `zf-topscreen.wlm.disabled` or use Fenestra's module manager.
+
+**Upgrading from `zf-topbatt` (v0.1.0 / v0.2.0):** remove `zf-topbatt.wlm` from `FENESTRA/` or rename
+it to `zf-topbatt.wlm.disabled`; both modules hook the same display code, so only one may be
+enabled. The saved choice moves to new files (`zftsNNNN.sel`); old `zftbNNNN.sel` files are ignored
+and may be deleted.
 
 ## Menu
 
-Page **Top display battery** in the Fenestra menu (menu text on the camera is in English):
+Page **Top screen** in the Fenestra menu (menu text on the camera is in English):
 
 - **Top display**: `Aperture (stock)`, `Battery %` (default), `Burst speed` or `Shots left (K)`.
   A change takes effect within about half a second.
@@ -130,7 +136,7 @@ Page **Top display battery** in the Fenestra menu (menu text on the camera is in
   the card.
 
 The choice is remembered across power-off. Each change creates a small file
-`FENESTRA/zftbNNNN.sel` (for example `zftb0003.sel`, text `zf-topbatt m=3`; 0 = aperture,
+`FENESTRA/zftsNNNN.sel` (for example `zfts0003.sel`, text `zf-topscreen m=3`; 0 = aperture,
 1 = battery, 2 = burst speed, 3 = shots left); at start the newest one is applied before the
 hooks are installed. Fenestra's card access can only create files, so older ones stay; you may
 delete them on a computer (keep the newest). After a module restart without a power-off the
@@ -145,7 +151,7 @@ it a "top display state" message (MCU message family 8, kind 5) containing the t
 and the decimal point to show; the microcontroller looks them up in its own 7-segment font and
 drives the panel.
 
-The module installs two one-instruction hooks that branch to a 408-byte stub in an unused,
+The module installs two one-instruction hooks that branch to a 428-byte stub in an unused,
 zero-filled page of DRAM-backed code (`0x4127E000`):
 
 - **A** — at the end of the routine that builds the kind-5 message (`0x40FE1698`): writes the
@@ -166,7 +172,8 @@ The module itself only reads camera values and never changes them:
 | Shots left (K) | shots-left and buffer counts from the settings store, and the half-press byte that the camera's own rear counter uses to switch to `r…` | five times a second |
 
 It turns the values into two characters plus the decimal point and hands them to the stub
-through an 8-byte mailbox. Addresses and encodings: [docs/top-display.md](docs/top-display.md).
+through an 8-byte mailbox. The stub lights the point with the same attribute the camera gives
+the digits, as the stock aperture display does, so the point is lit exactly when the digits are. Addresses and encodings: [docs/top-display.md](docs/top-display.md).
 
 Resources: Fenestra services `core.translation`, `core.machine` and `card.files` (optional: without
 it the choice is not remembered), one 4 KiB code page (`0x4127E000`), no memory allocation,
@@ -182,9 +189,9 @@ Build with the Fenestra version above, an AArch64 cross compiler and GNU binutil
 python3 tools/generate_payload.py --binutils-prefix aarch64-linux-gnu- --eg /path/to/zf-c301.eg.bin
 
 # in the Fenestra checkout
-mkdir -p modules/zf-topbatt && cp /path/to/zf-topscreen/src/* modules/zf-topbatt/
-python3 host/build_sdk_module.py modules/zf-topbatt/module.c \
-    --id zf-topbatt --target zf-c301 --output-dir build/zf-topbatt
+mkdir -p modules/zf-topscreen && cp /path/to/zf-topscreen/src/* modules/zf-topscreen/
+python3 host/build_sdk_module.py modules/zf-topscreen/module.c \
+    --id zf-topscreen --target zf-c301 --output-dir build/zf-topscreen
 ```
 
 `--eg` takes a decrypted Zf C 3.01 EG payload that you extracted from your own firmware; no Nikon
@@ -201,20 +208,22 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 
 | Check | Result |
 |---|---|
-| Hook sites, stub joins and top-display code match the C 3.01 firmware | passed (`tools/generate_payload.py --eg …`) |
+| Hook sites, stub joins and top-display code match the C 3.01 firmware (stock EG and two Fenestra cores) | passed (`tools/generate_payload.py --eg …`) |
 | Only one routine in the image builds the kind-5 message | passed (same tool) |
 | `.wlm` package validation for `zf-c301` | passed |
-| Host unit test `tests/test_display.c`: every burst-speed table row (all three shutters, NEF / JPEG, HLG, C15, C30, self-timer on / off phases, unknown values) and the shots-left / buffer formats (`0.0` flashing, `0.1`, `1.2`, `9.9`, `10`, `12`, `99`, ` 7`, `43`, `--`) | passed, 48 checks |
+| Host unit test `tests/test_display.c`: every burst-speed table row (all three shutters, NEF / JPEG, HLG, C15, C30, self-timer on / off phases, unknown values) and the shots-left / buffer formats (`0.0` flashing, `0.1`, `1.2`, `9.9`, `10`, `12`, `99`, ` 7`, `43`, `--`) | passed |
 | zf-qemu with the real body-MCU firmware drawing the panel, battery mode: hooks installed after activation; battery value replaces the aperture and stays through aperture changes (f/16, f/1.2, f/5.6), the photo/movie switch, menu open/close and playback (the panel itself is off while playback is shown, as on stock firmware) | passed |
 | zf-qemu, panel segments for `FL`, ` 7`, `--`, `42`, `63` (from forced mailbox values and forced battery readings 100 / 7 / 63); battery 255 ignored | passed |
 | zf-qemu, "Aperture (stock)": display returns to `5.6` with its decimal point | passed |
-| zf-qemu, remembered choice: menu change writes `zftb0000.sel`; after a power cycle it is applied before the hooks are installed; newest of 7 files wins; after a module restart the RAM copy wins | passed |
-| zf-qemu, burst speed: the MCU drew `--` (S and unknown values), ` 1`, ` 5`, ` 7` (CL), `7.0`, `7.8` (CH), `11`, `14` (CH extended NEF / JPEG), `7.0`, `7.8` (CH extended + HLG), `15` (C15), `30` (C30); self-timer delays 2 / 5 / 10 / 20 s flash; a `m=2` file is applied at start. The firmware recomputes the shutter-in-use value, so the EFCS and electronic rows are covered by the host test | passed |
+| zf-qemu, remembered choice: menu change writes the first save file; after a power cycle it is applied before the hooks are installed; newest of 7 files wins; after a module restart the RAM copy wins | passed |
+| zf-qemu, burst speed: the MCU drew `--` (S and unknown values), ` 1`, ` 5`, ` 7` (CL), ` 7`, ` 8` (CH NEF / JPEG), `11`, `14` (CH extended NEF / JPEG), ` 7`, ` 8` (CH extended + HLG), `15` (C15), `30` (C30); self-timer delays 2 / 5 / 10 / 20 s flash; a `zfts0000.sel` with `m=2` is applied at start. The firmware recomputes the shutter-in-use value, so the EFCS and electronic rows are covered by the host test | passed |
 | zf-qemu, shots-left inputs: with RAW the settings store held 87 shots left / buffer 43 and the rear counter showed `87` / `r043`; with JPEG fine 246 / 50 and `246` / `r050`; the half-press byte followed the shutter's half-press contact | passed |
-| zf-qemu, shots left: the MCU drew `0.1` for 87 shots, `43` (buffer) while the shutter's half-press contact was held and `0.1` again after release; forced counts 1,234 → `1.2`, 12,345 → `12`, 0 → the blank phase of the flashing `0.0` | passed |
-| zf-qemu, menu: Burst → Battery → Burst → Shots left wrote `m=1`, `m=2`, `m=3` | passed |
+| zf-qemu, shots left: the MCU drew `0.1` for 87 shots, `43` (buffer) while the half-press contact was held and `0.1` again after release; forced counts 1,234 → `1.2`, 12,345 → `12`, 0 → the blank phase of the flashing `0.0` | passed |
+| zf-qemu, decimal point: the dot sent to the MCU carries the digits' attribute, 3 by default and 1 after forcing the camera's digit attribute to 1; the panel drew the point in both states | passed |
+| zf-qemu, menu: Burst → Battery → Burst → Shots left wrote `zfts0001.sel` … `zfts0003.sel` (`m=1`, `m=2`, `m=3`) | passed |
 | Nikon Zf C 3.01 with Fenestra (real camera), battery mode | passed |
-| Burst speed and shots left on a real camera | not yet tested |
+| v0.2.0 on a real camera: burst and shots-left values right, but the decimal point stayed dark (`7.0` read as `70`); fixed in v0.3.0 by giving the point the digits' attribute | found on camera |
+| v0.3.0 (zf-topscreen) on a real camera | not yet tested |
 
 ## Disclaimer
 
