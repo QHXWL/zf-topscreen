@@ -2,11 +2,13 @@
  *
  *   cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_display.c && ./test_display
  *
- * Checks every row of the burst-speed table (all shutter types, NEF / JPEG, HLG, C15, C30,
+ * Checks every row of the burst-speed table (all shutter types, NEF / JPEG, HLG, C15, C30, 12-bit NEF and changed intervals
+ * from zf-burst,
  * self-timer, unknown values) and the shots-left / buffer formats against the MCU font codes.
  * Burst speed below 10 fps shows x.y with the point (byte 6 = 1), CL and 10+ fps whole; shots left below 10,000 sets the point (byte 6 = 1).
  */
 #include <stdio.h>
+#include <string.h>
 #include "module.c"
 static int fails;
 static void chk(const char *name, uint64_t mb, unsigned l, unsigned r, unsigned dot) {
@@ -17,13 +19,21 @@ static void chk(const char *name, uint64_t mb, unsigned l, unsigned r, unsigned 
 }
 static void burst(const char *n, uint32_t rel, uint32_t tim, uint32_t sub, uint32_t cl, uint32_t sh,
                   uint32_t raw, uint32_t tone, uint32_t dly, unsigned l, unsigned r, unsigned dot) {
-    uint32_t v[BR_COUNT] = { rel, tim, sub, cl, sh, raw, tone, dly };
+    uint32_t v[BR_COUNT] = { rel, tim, sub, cl, sh, raw, tone, dly, 1u, 0u };   /* stock 14-bit NEF */
     for (int i = 0; i < BR_COUNT; ++i) burst_rd[i] = v[i];
+    { uint32_t e, c, w; burst_rd[BR_IV] = burst_cell(&e, &c, &w) ? ch_stock_ms[e][c][w] : 0u; }   /* stock table */
     flash_off = 0; chk(n, mailbox_burst(burst_from_reads()), l, r, dot);
 }
 static void shots(const char *n, uint32_t rem, uint32_t buf, uint32_t half, unsigned l, unsigned r, unsigned dot) {
     burst_rd[SH_REMAIN] = rem; burst_rd[SH_BUFFER] = buf; burst_rd[SH_HALF] = half;
     chk(n, mailbox_shots(shots_from_reads()), l, r, dot);
+}
+/* CH / CH extended with a given RawAdBits and interval word. tone: 0 SDR, (sub 2 + HLG via name) */
+static void live(const char *n, uint32_t sub, uint32_t sh, uint32_t raw, uint32_t adbits, uint32_t iv,
+                 unsigned l, unsigned r, unsigned dot) {
+    uint32_t v[BR_COUNT] = { 1u, 0u, sub, 0u, sh, raw, strstr(n, "HLG") ? 1u : 0u, 0u, adbits, iv };
+    for (int i = 0; i < BR_COUNT; ++i) burst_rd[i] = v[i];
+    flash_off = 0; chk(n, mailbox_burst(burst_from_reads()), l, r, dot);
 }
 int main(void) {
     const unsigned B = 0xff, D = 0x65;
@@ -40,6 +50,16 @@ int main(void) {
     burst("timer 2", 1,1,1,0,0,0,0,0, B,2,0); burst("timer 20", 0,1,0,0,0,0,0,3, 2,0,0);
     burst("timer bad delay", 1,1,1,0,0,0,0,9, D,D,0); burst("sub 9", 1,0,9,0,0,0,0,0, D,D,0);
     burst("shut 7", 1,0,1,0,7,0,0,0, D,D,0); burst("unread", UINT32_MAX,0,1,0,0,0,0,0, D,D,0);
+    /* zf-burst: 12-bit NEF in H+ (RawAdBits 0) and a changed interval table */
+    live("H+ NEF 12-bit stock 14", 2,0,1,0, 71, 1,4,0); live("H+ NEF 12-bit 66 ms 15", 2,0,1,0, 66, 1,5,0);
+    live("H+ NEF 12-bit 62 ms 16", 2,0,1,0, 62, 1,6,0); live("H+ JPG 62 ms 16", 2,0,0,1, 62, 1,6,0);
+    live("H+ NEF 14-bit stock 11", 2,0,1,1, 89, 1,1,0); live("H+ elec NEF 12-bit 15", 2,2,1,0, 66, 1,5,0);
+    live("H+ efcs NEF 12-bit 62 ms 16", 2,1,1,0, 62, 1,6,0); live("CH NEF 12-bit mech 7.8", 1,0,1,0, 128, 7,8,1);
+    live("H+ iv unread -> manual", 2,0,1,0, UINT32_MAX, 1,4,0); live("H+ 12-bit HLG -> CH 7.8", 2,0,1,0, 128, 7,8,1);
+    { burst_rd[BR_TONE] = 1u; burst_rd[BR_SUB] = 2u; burst_rd[BR_SHUT] = 0u; burst_rd[BR_RAW] = 1u; burst_rd[BR_ADBITS] = 0u;
+      chk("H+ HLG iv addr = CH 12-bit row 0", burst_iv_addr() == IV_TABLE_VA ? mailbox_chars(1,4,0) : 0u, 1,4,0); burst_rd[BR_TONE] = 0u;
+      burst_rd[BR_SHUT] = 1u; chk("H+ efcs 12-bit iv addr", burst_iv_addr() == IV_TABLE_VA + 16u + 8u ? mailbox_chars(1,4,0) : 0u, 1,4,0);
+      burst_rd[BR_ADBITS] = 1u; burst_rd[BR_SHUT] = 2u; chk("H+ elec 14-bit iv addr", burst_iv_addr() == IV_TABLE_VA + 32u + 12u ? mailbox_chars(1,4,0) : 0u, 1,4,0); }
     for (int i = 0; i < BR_COUNT; ++i) burst_rd[i] = 0; burst_rd[BR_TIMER] = 1; burst_rd[BR_DELAY] = 2;
     flash_off = 1; chk("timer 10 flash off", mailbox_burst(burst_from_reads()), B, B, 0);
     shots("87 -> 0.1", 87, 43, 0, 0,1,1); shots("1 -> 0.1", 1, 0, 0, 0,1,1); shots("199 -> 0.1", 199, 0, 0, 0,1,1);

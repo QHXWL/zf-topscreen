@@ -25,11 +25,13 @@
  * (fixed combinations, fps; below 10 shown as x.y with the decimal point, 7.8 / 6.5; CL and 10+ whole): CL = d1 setting (1..7); CH NEF 7.0 / EFCS 8.2 / electronic 6.5,
  * JPEG-HEIF 7.8 / 9.4 / 10; CH extended NEF 11 / 11 / 8.3, JPEG-HEIF 14 / 14 / 15 (HLG: CH
  * rates); C15 15; C30 30. S shows "--". Self-timer: the c2 delay (2 / 5 / 10 / 20), flashing.
+ * CH / CH extended follow the camera's own frame-interval table (.data 0x0A02B71FD0) and NEF bit depth (RawAdBits #156): NEF
+ * shot at 12 bit (zf-burst in H+) shows the JPEG rate, and an interval changed by zf-burst (66 / 62 ms) shows 15 / 16.
  * Inputs are C3.01 Data Store u32 items (static descriptors 0x43DC37C8 + index * 0x18, same
  * index and RAM address in stock and the Fenestra cores): release mode #88, self-timer #89,
  * continuous sub-mode #2373 (0 CL, 1 CH, 2 CH+, 3 C30, 6 C15), CL speed #913 (fps - 1),
  * shutter in use #2565 (0 mechanical, 1 EFCS, 2 electronic), RAW recorded #2357,
- * tone mode #322 (1 HLG), self-timer delay #906 (0..3 = 2 / 5 / 10 / 20 s).
+ * tone mode #322 (1 HLG), self-timer delay #906 (0..3 = 2 / 5 / 10 / 20 s), RAW bit depth #156 (0x0A03E4AB2C).
  *
  * Shots left: remaining shots in thousands, "x.y" with the decimal point always on (x = 1000s,
  * y = 100s, rounded down: 1234 -> 1.2; 1..199 -> 0.1, never 0.0 while a shot is left; 0 ->
@@ -80,15 +82,26 @@ static const uint64_t shots_addr[SH_COUNT] = {
 #define SHOTS_BUFFER    0x80000000u                /* | buffer count (half-press) */
 
 /* Burst inputs: C3.01 Data Store u32 items (see the header comment). */
-enum { BR_REL = 0u, BR_TIMER, BR_SUB, BR_CL, BR_SHUT, BR_RAW, BR_TONE, BR_DELAY, BR_COUNT };
+/* BR_ADBITS: eDSID_Setting_RawAdBits (#156, 1 = 14-bit RAW, 0 = 12-bit; zf-burst sets 0 in H+). BR_IV: the live CH / CH
+ * extended frame interval (ms) the camera uses for these settings, read last; its address depends on the reads before it. */
+enum { BR_REL = 0u, BR_TIMER, BR_SUB, BR_CL, BR_SHUT, BR_RAW, BR_TONE, BR_DELAY, BR_ADBITS, BR_IV, BR_COUNT };
 static const uint64_t burst_addr[BR_COUNT] = {
     UINT64_C(0x0a03e4a87c), UINT64_C(0x0a03e4a880), UINT64_C(0x0a03e5c250), UINT64_C(0x0a03e4e814),
-    UINT64_C(0x0a03e5c568), UINT64_C(0x0a03e5c204), UINT64_C(0x0a03e4af48), UINT64_C(0x0a03e4e7f8)
+    UINT64_C(0x0a03e5c568), UINT64_C(0x0a03e5c204), UINT64_C(0x0a03e4af48), UINT64_C(0x0a03e4e7f8),
+    UINT64_C(0x0a03e4ab2c), 0u
 };
-/* CH / CH extended, fps x 10: [extended][RAW][0 mechanical, 1 EFCS, 2 electronic]. */
+/* CH / CH extended, fps x 10: [extended][column: 0 = 12-bit (JPEG/HEIF, or 12-bit NEF), 1 = 14-bit NEF][shutter]. */
 static const uint16_t ch_fps10[2][2][3] = {
     { { 78u, 94u, 100u }, { 70u, 82u, 65u } },
     { { 140u, 140u, 150u }, { 110u, 110u, 83u } }
+};
+/* The firmware's CH / CH* frame-interval table (RW .data 0x0A02B71FD0, u32 ms, row = shutter: {CH 12, CH 14, CH* 12, CH* 14});
+ * stock values, same index order as ch_fps10.  A stock value shows the manual rate above; any other value (zf-burst's 15 / 16 fps
+ * options) shows 10000 / ms, rounded down. */
+#define IV_TABLE_VA     UINT64_C(0x0a02b71fd0)
+static const uint16_t ch_stock_ms[2][2][3] = {
+    { { 128u, 106u, 100u }, { 144u, 121u, 152u } },
+    { { 71u, 71u, 66u }, { 89u, 89u, 120u } }
 };
 #define BURST_NONE      0u                         /* "--" (S, or settings not recognised) */
 #define BURST_WHOLE     0x10000u                   /* | fps x 10: an exact whole number (CL); status text */
@@ -215,6 +228,21 @@ static uint64_t mailbox_show(uint32_t pct) {
     return (uint64_t)ZF_TOPBATT_MAGIC_SHOW | ((uint64_t)l << 32) | ((uint64_t)r << 40);
 }
 
+/* CH / CH extended: which table cell the camera uses for the current reads. 0 = not CH / CH extended or unknown. */
+static int burst_cell(uint32_t *ext, uint32_t *col, uint32_t *row) {
+    const uint32_t *r = burst_rd;
+    if ((r[BR_SUB] != 1u && r[BR_SUB] != 2u) || r[BR_SHUT] > 2u || r[BR_RAW] > 1u) return 0;
+    *ext = r[BR_SUB] == 2u && r[BR_TONE] != 1u;                     /* HLG: CH extended runs at the CH rates */
+    *col = r[BR_RAW] == 1u && r[BR_ADBITS] != 0u;                   /* 14-bit only for NEF at the stock bit depth */
+    *row = r[BR_SHUT];
+    return 1;
+}
+static uint64_t burst_iv_addr(void) {
+    uint32_t e = 0u, c = 0u, w = 0u;
+    if (!burst_cell(&e, &c, &w)) return IV_TABLE_VA;                /* any table word; not used */
+    return IV_TABLE_VA + 16u * w + 8u * e + 4u * c;
+}
+
 /* Burst inputs -> BURST_NONE, BURST_WHOLE | fps x 10, fps x 10 (one decimal below 10), or
  * BURST_TIMER | seconds. Any unread or unknown value gives BURST_NONE. */
 static uint32_t burst_from_reads(void) {
@@ -226,9 +254,13 @@ static uint32_t burst_from_reads(void) {
     if (r[BR_TIMER] != 0u || r[BR_REL] != 1u) return BURST_NONE;     /* S (0) or unknown */
     switch (r[BR_SUB]) {
     case 0u: return r[BR_CL] < 7u ? BURST_WHOLE | ((r[BR_CL] + 1u) * 10u) : BURST_NONE;
-    case 1u: case 2u:
-        if (r[BR_SHUT] > 2u || r[BR_RAW] > 1u) return BURST_NONE;
-        return ch_fps10[r[BR_SUB] == 2u && r[BR_TONE] != 1u][r[BR_RAW]][r[BR_SHUT]];
+    case 1u: case 2u: {
+        uint32_t e, c, w;
+        if (!burst_cell(&e, &c, &w)) return BURST_NONE;
+        const uint32_t ms = r[BR_IV];
+        if (ms == ch_stock_ms[e][c][w] || ms < 20u || ms > 2000u) return ch_fps10[e][c][w];   /* stock or unreadable */
+        return 10000u / ms;                                          /* changed (zf-burst): 62 ms -> 16, 66 ms -> 15 */
+    }
     case 6u: return 150u;
     case 3u: return 300u;
     default: return BURST_NONE;
@@ -741,7 +773,8 @@ int fenestra_module_entry(const FxModuleServices *base) {
     case ST_SAMPLE_1:
     case ST_SAMPLE_2:     (void)machine(api, FX_MACHINE_READ, ZF_TOPBATT_BATTERY_ADDR, 0u, 4u); break;
     case ST_BURST_READ:
-        (void)machine(api, FX_MACHINE_READ, disp_mode == DISP_SHOTS ? shots_addr[burst_idx] : burst_addr[burst_idx], 0u, 4u);
+        (void)machine(api, FX_MACHINE_READ, disp_mode == DISP_SHOTS ? shots_addr[burst_idx]
+                      : burst_idx == BR_IV ? burst_iv_addr() : burst_addr[burst_idx], 0u, 4u);
         break;
     case ST_WRITE_MBOX:   (void)machine(api, FX_MACHINE_WRITE, pa_cave + ZF_TOPBATT_MBOX_OFF, mbox_want, 8u); break;
     case ST_STOP_READ_BODY: (void)machine(api, FX_MACHINE_READ, ZF_TOPBATT_BODY_CHARS, 0u, 8u); break;

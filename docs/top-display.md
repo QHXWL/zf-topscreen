@@ -86,6 +86,23 @@ stock C 3.01 EG and in the Fenestra cores.
 | #2357 RAW recorded | `0x0A03E5C204` | 1 NEF or NEF + JPEG/HEIF, 0 JPEG/HEIF |
 | #322 tone mode | `0x0A03E4AF48` | 0 SDR, 1 HLG |
 | #906 c2 self-timer delay | `0x0A03E4E7F8` | 0 / 1 / 2 / 3 = 2 / 5 / 10 / 20 s |
+| #156 RAW bit depth (`0x0600040A`, no Zf menu) | `0x0A03E4AB2C` | 1 14-bit (default), 0 12-bit (set in H+ by zf-burst) |
+
+In CH and CH extended the module also reads the frame interval the firmware uses, from the
+interval table in `.data` at `0x0A02B71FD0`: 3 rows (shutter in use) × {CH, CH extended} ×
+{12-bit, 14-bit}, u32 ms, the word at `0x0A02B71FD0 + 16·shutter + 8·extended + 4·(14-bit)`.
+The 14-bit column applies to NEF at bit depth 1; JPEG / HEIF and 12-bit NEF use the 12-bit
+column. Stock values:
+
+| Shutter | CH 12-bit | CH 14-bit | CH ext. 12-bit | CH ext. 14-bit |
+|---|---|---|---|---|
+| mechanical | 128 | 144 | 71 | 89 |
+| EFCS | 106 | 121 | 71 | 89 |
+| electronic | 100 | 152 | 66 | 120 |
+
+At the stock value (or a value outside 20–2000 ms) the module shows the manual's rate for that
+cell; otherwise it shows 1000 / ms (zf-burst writes 66 or 62 ms into the 12-bit CH extended
+words: `15`, `16`). HLG uses the CH columns, as the camera does.
 
 The PTP still-capture-mode getter (`0x4085ADD0`, table `0x43ECF424`) reads the same three
 release-mode items. The d6 *Shutter type* setting itself is item #1135 (`0x0A03E4EBDC`: 0
