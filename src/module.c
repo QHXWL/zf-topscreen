@@ -44,16 +44,20 @@
  * STOP: mailbox "TABR" (restore), hook A off, wait (<= 1.5 s) until the stock characters are
  * back on the display, hook B off, mailbox 0.
  *
- * The "Top display" choice is remembered (card.files can only create files, so newest wins):
- * every change creates FENESTRA/zftsNNNN.sel ("zf-topscreen m=N", NNNN = 4 hex digits, next free).
- * At start, after the preflight and before the hooks are armed, the newest file is found with an
- * exponential + binary search and applied. A copy of the choice is also kept in the module's own
+ * The "Top display" choice is remembered in one file, FENESTRA/zfts.sel ("zf-topscreen m=N").
+ * card.files can only create a new file, so a save first deletes the old one with the firmware's
+ * own card remove (0x402E6B78, checked by two instruction words; the path is in a core.memory
+ * buffer). Earlier versions wrote zftsNNNN.sel per change: if zfts.sel is missing, the newest of
+ * those (exponential + binary search) is applied and saved as zfts.sel, and once zfts.sel exists
+ * the numbered files are deleted. This happens at start, after the preflight and before the hooks
+ * are armed. A copy of the choice is also kept in the module's own
  * cave page past the stub (SELRAM_OFF); it survives a module restart but not a power cycle, and
  * when present it wins over the file. Without card.files the module runs, it just forgets.
  */
 #include "fenestra_sdk.h"
 #include "fenestra_translation.h"
 #include "fenestra_machine.h"
+#include "fenestra_resources.h"
 #include "zf_topbatt_payload.h"
 
 enum { UI_PAGE_ID = 1u, UI_MODE_ID = 2u, UI_STATUS_ID = 3u };
@@ -68,6 +72,13 @@ enum { UI_PAGE_ID = 1u, UI_MODE_ID = 2u, UI_STATUS_ID = 3u };
 #define SELRAM_OFF      0x1f8u                     /* cave offset of the RAM copy of the choice */
 #define SELRAM_MAGIC    UINT32_C(0x4c534254)       /* "TBSL" | choice << 32 */
 #define SEL_MAX_SEQ     0xffffu
+#define SEL_FILE        "zfts.sel"
+#define SEL_DIR         "A:\\FENESTRA\\"
+#define RM_ADDR         UINT64_C(0x402e6b78)       /* card remove(path) -> 0 ok, serialized like open / rename */
+#define MEM_BYTES       64u                        /* [0] zfts.sel path, [32] numbered file path */
+#define LEG_OFF         32u
+static const uint64_t rm_check_va[2] = { UINT64_C(0x402e6b78), UINT64_C(0x402e6ba0) };
+static const uint32_t rm_check_val[2] = { 0xf81e0ff4u, 0x941799b8u };   /* str x20,[sp,#-32]! ; bl 0x408CD280 */
 #define FLASH_MS        500u                       /* self-timer flash: on / off half period */
 #define POLL_SHOTS_MS   200u                       /* shots left: follow the half-press quickly */
 
@@ -117,8 +128,10 @@ _Static_assert(ZF_TOPBATT_PAYLOAD_BYTES <= SELRAM_OFF && SELRAM_OFF + 8u <= 0x10
 enum {
     ST_OPEN_TRANS = 0u, ST_OPEN_MACH,
     ST_PROBE_CAVE, ST_PROBE_CAVE_W, ST_PROBE_HOOK, ST_PROBE_HOOK_W, ST_READ_HOOK,
-    ST_READ_SELRAM, ST_OPEN_FILES, ST_SEL_PROBE, ST_SEL_PROBE_CLOSE, ST_SEL_READ_OPEN, ST_SEL_READ,
-    ST_SEL_READ_CLOSE, ST_SAVE_OPEN, ST_SAVE_WRITE, ST_SAVE_CLOSE, ST_WRITE_SELRAM, ST_STOP_CLOSE_FILE,
+    ST_READ_SELRAM, ST_OPEN_FILES, ST_RM_CHECK, ST_OPEN_MEM, ST_ALLOC, ST_PATH_MAIN, ST_DECL_RM, ST_OPEN_RM,
+    ST_MAIN_OPEN, ST_MAIN_READ, ST_MAIN_CLOSE, ST_SEL_PROBE, ST_SEL_PROBE_CLOSE, ST_SEL_READ_OPEN, ST_SEL_READ,
+    ST_SEL_READ_CLOSE, ST_SAVE_RM, ST_SAVE_OPEN, ST_SAVE_WRITE, ST_SAVE_CLOSE, ST_LEG_PATH, ST_LEG_RM,
+    ST_WRITE_SELRAM, ST_STOP_CLOSE_FILE,
     ST_DECL_CAVE, ST_OPEN_CAVE, ST_UPLOAD_CAVE, ST_CLEAN_CAVE, ST_SYNC_CAVE,
     ST_WRITE_HOOK, ST_CLEAN_HOOK, ST_SYNC_HOOK,
     ST_UI_QUERY, ST_UI_PAGE, ST_UI_MODE, ST_UI_STATUS,
@@ -140,7 +153,9 @@ static uint64_t flash_ms;
 static uint32_t sample_a, battery_pct = BATT_UNKNOWN;
 static uint64_t mbox_cur, mbox_want, next_poll_ms, stop_deadline, body_chars;
 static uint64_t files_handle, file_handle;
-static uint32_t sel_from_ram, sel_k, sel_phase, sel_last1, sel_first_missing, sel_next, sel_tries;
+static uint32_t sel_from_ram, sel_k, sel_phase, sel_last1, sel_first_missing, sel_tries;
+static uint32_t have_main, leg_n, rm_i;                    /* leg_n: numbered files still to delete (0 .. leg_n - 1) */
+static uint64_t mem_handle, mem_buf, mem_addr, rm_handle;
 static uint32_t save_pending, selram_pending, save_err, setup_selram;
 
 static void copy_str(char *d, uint32_t cap, const char *s) {
@@ -163,7 +178,11 @@ static int valid_dram_pa(uint64_t par, uint64_t va, uint64_t *out) {
     return 1;
 }
 
-/* ---- remembered choice: FENESTRA/zftsNNNN.sel, newest wins (same scheme as the other Zf modules) */
+static uint32_t sel_path(char *d, uint32_t cap, const char *name) {   /* "A:\\FENESTRA\\name" + NUL; bytes incl. NUL */
+    return append(d, append(d, 0u, cap, SEL_DIR), cap, name) + 1u;
+}
+
+/* ---- remembered choice: FENESTRA/zfts.sel; zftsNNNN.sel of earlier versions are migrated, then deleted */
 static void sel_name(char *name, uint32_t seq) {          /* name: >= 13 bytes */
     static const char hex[] = "0123456789abcdef";
     name[0] = 'z'; name[1] = 'f'; name[2] = 't'; name[3] = 's';
@@ -449,17 +468,18 @@ static void begin_stop(uint64_t now) {
     stop_continue(now);
 }
 
-/* After the SEL scan: store the RAM copy of the choice, then arm (ST_DECL_CAVE). */
+/* After the SEL scan: zfts.sel from a numbered file if needed, store the RAM copy of the choice, then arm (ST_DECL_CAVE). */
 static void sel_scan_done(void) {
     file_handle = 0u;
-    sel_next = sel_last1;
+    if (!have_main && sel_last1 && files_handle) save_pending = 1u;
+    leg_n = rm_handle ? sel_last1 : 0u;
     setup_selram = 1u;
     stage = ST_WRITE_SELRAM;
 }
 
 static void sel_probe_step(int exists) {
     if (sel_probe_result(exists)) { stage = ST_SEL_PROBE; return; }
-    if (sel_last1 && !sel_from_ram) stage = ST_SEL_READ_OPEN;
+    if (sel_last1 && !sel_from_ram && !have_main) stage = ST_SEL_READ_OPEN;
     else sel_scan_done();
 }
 
@@ -530,14 +550,35 @@ int fenestra_module_entry(const FxModuleServices *base) {
             stage = ST_OPEN_FILES;
             break;
         case ST_OPEN_FILES:
-            if (ok && reply.value[0]) {
-                files_handle = reply.value[0];
-                sel_k = sel_phase = sel_last1 = sel_first_missing = 0u;
-                stage = ST_SEL_PROBE;
-            } else {
-                sel_scan_done();                        /* no card.files: run without memory */
-            }
+            sel_k = sel_phase = sel_last1 = sel_first_missing = 0u;
+            if (ok && reply.value[0]) { files_handle = reply.value[0]; rm_i = 0u; stage = ST_RM_CHECK; }
+            else sel_scan_done();                       /* no card.files: run without memory */
             break;
+        case ST_RM_CHECK:                               /* the remove wrapper must be the C 3.01 code */
+            if (!ok || (uint32_t)reply.value[0] != rm_check_val[rm_i]) stage = ST_MAIN_OPEN;
+            else if (++rm_i >= 2u) stage = ST_OPEN_MEM;
+            break;
+        case ST_OPEN_MEM:
+            if (ok && reply.value[0]) { mem_handle = reply.value[0]; stage = ST_ALLOC; } else stage = ST_MAIN_OPEN;
+            break;
+        case ST_ALLOC:
+            if (ok && reply.value[0] && reply.value[1]) { mem_buf = reply.value[0]; mem_addr = reply.value[1]; stage = ST_PATH_MAIN; }
+            else stage = ST_MAIN_OPEN;
+            break;
+        case ST_PATH_MAIN: stage = ok ? ST_DECL_RM : ST_MAIN_OPEN; break;
+        case ST_DECL_RM:   stage = ST_OPEN_RM; break;
+        case ST_OPEN_RM:
+            if (ok && reply.value[0]) rm_handle = reply.value[0];
+            stage = ST_MAIN_OPEN;
+            break;
+        case ST_MAIN_OPEN:
+            if (ok && reply.value[0]) { file_handle = reply.value[0]; stage = ST_MAIN_READ; } else stage = ST_SEL_PROBE;
+            break;
+        case ST_MAIN_READ:
+            if (ok && reply.bytes > 0u && !sel_from_ram) (void)sel_parse(reply.data, reply.bytes);
+            stage = ST_MAIN_CLOSE;
+            break;
+        case ST_MAIN_CLOSE: file_handle = 0u; have_main = 1u; stage = ST_SEL_PROBE; break;
         case ST_SEL_PROBE:
             if (ok && reply.value[0]) { file_handle = reply.value[0]; stage = ST_SEL_PROBE_CLOSE; }
             else sel_probe_step(0);
@@ -562,18 +603,23 @@ int fenestra_module_entry(const FxModuleServices *base) {
             if (setup_selram) { setup_selram = 0u; stage = ST_DECL_CAVE; }
             else stage = ST_IDLE;
             break;
+        case ST_SAVE_RM: stage = ST_SAVE_OPEN; break;   /* any result: a missing file is fine, the create checks */
         case ST_SAVE_OPEN:
             if (ok && reply.value[0]) { file_handle = reply.value[0]; stage = ST_SAVE_WRITE; }
-            else if (++sel_next <= SEL_MAX_SEQ && ++sel_tries < 8u) stage = ST_SAVE_OPEN;   /* taken: next number */
+            else if (rm_handle && ++sel_tries < 3u) stage = ST_SAVE_RM;
             else { save_err = 1u; save_pending = 0u; stage = ST_SYNC_STATUS; }
             break;
+        case ST_LEG_PATH:
+            if (ok) stage = ST_LEG_RM; else { leg_n = 0u; stage = ST_IDLE; }
+            break;
+        case ST_LEG_RM: --leg_n; stage = ST_IDLE; break;
         case ST_SAVE_WRITE:
             save_err = ok ? 0u : 1u;
             stage = ST_SAVE_CLOSE;
             break;
         case ST_SAVE_CLOSE:
             file_handle = 0u;
-            ++sel_next;
+            have_main = 1u;
             save_pending = 0u;
             stage = ST_SYNC_STATUS;
             break;
@@ -707,9 +753,13 @@ int fenestra_module_entry(const FxModuleServices *base) {
             }
         } else if (selram_pending && pa_cave) {
             stage = ST_WRITE_SELRAM;
-        } else if (save_pending && files_handle) {
-            sel_tries = 0u;
-            stage = ST_SAVE_OPEN;
+        } else if (save_pending && files_handle && (rm_handle || !have_main)) {
+            sel_tries = 0u;                             /* without remove only a first zfts.sel can be written */
+            stage = rm_handle ? ST_SAVE_RM : ST_SAVE_OPEN;
+        } else if (save_pending) {
+            save_pending = 0u; save_err = 1u; stage = ST_SYNC_STATUS;
+        } else if (leg_n && have_main && rm_handle) {
+            stage = ST_LEG_PATH;
         } else {
             stage = ST_EVENTS;
         }
@@ -729,21 +779,51 @@ int fenestra_module_entry(const FxModuleServices *base) {
                       (uint64_t)SELRAM_MAGIC | ((uint64_t)disp_mode << 32), 8u);
         break;
     case ST_OPEN_FILES:   (void)fx_sdk_open(&client, api, "card.files", 1u); break;
-    case ST_SEL_PROBE: case ST_SEL_READ_OPEN: case ST_SAVE_OPEN: {
-        char nm[16];
-        sel_name(nm, stage == ST_SEL_PROBE ? sel_k : stage == ST_SEL_READ_OPEN ? sel_last1 - 1u : sel_next);
-        (void)file_call(api, FX_FILE_OPEN, stage == ST_SAVE_OPEN ? FX_FILE_CREATE_EXCLUSIVE : FX_FILE_READ_ONLY,
-                        nm, 0u, 0u, 0, 0u);
+    case ST_RM_CHECK:     (void)machine(api, FX_MACHINE_READ, rm_check_va[rm_i], 0u, 4u); break;
+    case ST_OPEN_MEM:     (void)fx_sdk_open(&client, api, "core.memory", 1u); break;
+    case ST_ALLOC:        (void)fx_sdk_memory_allocate(&client, api, mem_handle, MEM_BYTES, 1u); break;
+    case ST_PATH_MAIN: case ST_LEG_PATH: {
+        char nm[16], t[32];
+        if (stage == ST_LEG_PATH) sel_name(nm, leg_n - 1u); else copy_str(nm, sizeof(nm), SEL_FILE);
+        const uint32_t n = sel_path(t, sizeof(t), nm);
+        uint8_t pkt[sizeof(FxMemoryRequest) + 32u];
+        const FxMemoryRequest r = { .handle = mem_buf, .bytes = n, .offset = stage == ST_LEG_PATH ? LEG_OFF : 0u };
+        for (uint32_t i = 0u; i < sizeof(r); ++i) pkt[i] = ((const uint8_t *)&r)[i];
+        for (uint32_t i = 0u; i < n; ++i) pkt[sizeof(r) + i] = (uint8_t)t[i];
+        (void)fx_sdk_platform(&client, api, FX_BIND_CALL, mem_handle, FX_MEMORY_WRITE, 0u, pkt, (uint32_t)sizeof(r) + n);
         break;
     }
-    case ST_SEL_READ:     (void)file_call(api, FX_FILE_READ, 0u, 0, file_handle, 32u, 0, 0u); break;
+    case ST_DECL_RM: {
+        FxBindingInfo b = { .kind = FX_BIND_FUNCTION, .abi = FX_CALL_U64_8, .version = 1u,
+                            .capabilities = FX_SDK_NATIVE, .address = RM_ADDR };
+        copy_str(b.name, sizeof(b.name), "zf.topscreen.rm");
+        (void)fx_sdk_declare(&client, api, &b);
+        break;
+    }
+    case ST_OPEN_RM:      (void)fx_sdk_open(&client, api, "zf.topscreen.rm", 1u); break;
+    case ST_SAVE_RM: case ST_LEG_RM: {
+        const uint64_t a[8] = { mem_addr + (stage == ST_LEG_RM ? LEG_OFF : 0u), 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+        (void)fx_sdk_platform(&client, api, FX_BIND_CALL, rm_handle, 0u, 0u, a, sizeof(a));
+        break;
+    }
+    case ST_MAIN_OPEN: case ST_SAVE_OPEN:
+        (void)file_call(api, FX_FILE_OPEN, stage == ST_SAVE_OPEN ? FX_FILE_CREATE_EXCLUSIVE : FX_FILE_READ_ONLY,
+                        SEL_FILE, 0u, 0u, 0, 0u);
+        break;
+    case ST_SEL_PROBE: case ST_SEL_READ_OPEN: {
+        char nm[16];
+        sel_name(nm, stage == ST_SEL_PROBE ? sel_k : sel_last1 - 1u);
+        (void)file_call(api, FX_FILE_OPEN, FX_FILE_READ_ONLY, nm, 0u, 0u, 0, 0u);
+        break;
+    }
+    case ST_SEL_READ: case ST_MAIN_READ: (void)file_call(api, FX_FILE_READ, 0u, 0, file_handle, 32u, 0, 0u); break;
     case ST_SAVE_WRITE: {
         char t[32];
         uint32_t n = sel_format(t, sizeof(t));
         (void)file_call(api, FX_FILE_WRITE, 0u, 0, file_handle, n, t, n);
         break;
     }
-    case ST_SEL_PROBE_CLOSE: case ST_SEL_READ_CLOSE: case ST_SAVE_CLOSE: case ST_STOP_CLOSE_FILE:
+    case ST_SEL_PROBE_CLOSE: case ST_SEL_READ_CLOSE: case ST_SAVE_CLOSE: case ST_STOP_CLOSE_FILE: case ST_MAIN_CLOSE:
         (void)file_call(api, FX_FILE_CLOSE, 0u, 0, file_handle, 0u, 0, 0u);
         break;
     case ST_DECL_CAVE: {

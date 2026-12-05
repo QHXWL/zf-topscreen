@@ -66,7 +66,7 @@ from outside is cleared at the start of the next cycle).
   `"TABR"` = return to the stock characters.
 - Remembered choice (module only, the stub never reads it): 8 bytes at cave `+0x1F8`
   (`0x4127E1F8`), `"TBSL"` + choice (0 aperture, 1 battery, 2 burst speed, 3 shots left). It survives a module restart and is
-  zero after a power cycle; when present it wins over the newest `FENESTRA/zftsNNNN.sel`.
+  zero after a power cycle; when present it wins over `FENESTRA/zfts.sel`.
 
 ## Burst speed inputs
 

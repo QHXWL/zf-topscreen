@@ -127,7 +127,7 @@ To disable it, rename the file to `zf-topscreen.wlm.disabled` or use Fenestra's 
 
 **Upgrading from `zf-topbatt` (v0.1.0 / v0.2.0):** remove `zf-topbatt.wlm` from `FENESTRA/` or rename
 it to `zf-topbatt.wlm.disabled`; both modules hook the same display code, so only one may be
-enabled. The saved choice moves to new files (`zftsNNNN.sel`); old `zftbNNNN.sel` files are ignored
+enabled. The saved choice moves to a new file (`zfts.sel`); old `zftbNNNN.sel` files are ignored
 and may be deleted.
 
 ## Menu
@@ -140,12 +140,13 @@ Page **Top screen** in the Fenestra menu (menu text on the camera is in English)
   buffer) and whether both hooks are live. "not saved" means the choice could not be written to
   the card.
 
-The choice is remembered across power-off. Each change creates a small file
-`FENESTRA/zftsNNNN.sel` (for example `zfts0003.sel`, text `zf-topscreen m=3`; 0 = aperture,
-1 = battery, 2 = burst speed, 3 = shots left); at start the newest one is applied before the
-hooks are installed. Fenestra's card access can only create files, so older ones stay; you may
-delete them on a computer (keep the newest). After a module restart without a power-off the
-module keeps the choice it had in memory.
+The choice is remembered across power-off in one small file, `FENESTRA/zfts.sel` (text
+`zf-topscreen m=3`; 0 = aperture, 1 = battery, 2 = burst speed, 3 = shots left), rewritten on each
+change and applied at start before the hooks are installed. Fenestra's card access can only create
+files, so the module deletes the old file first with the camera's own card delete function.
+Versions up to v0.4.0 created a new `zftsNNNN.sel` for every change: at the first start of this
+version the newest of those is applied and saved as `zfts.sel`, and the numbered files are deleted.
+After a module restart without a power-off the module keeps the choice it had in memory.
 
 When Fenestra stops the module, it puts the aperture back on the display and removes its hooks.
 
@@ -180,9 +181,10 @@ It turns the values into two characters plus the decimal point and hands them to
 through an 8-byte mailbox. The stub lights the point with the same attribute the camera gives
 the digits, as the stock aperture display does, so the point is lit exactly when the digits are. Addresses and encodings: [docs/top-display.md](docs/top-display.md).
 
-Resources: Fenestra services `core.translation`, `core.machine` and `card.files` (optional: without
-it the choice is not remembered), one 4 KiB code page (`0x4127E000`), no memory allocation,
-default stacks.
+Resources: Fenestra services `core.translation`, `core.machine`, `card.files` (optional: without
+it the choice is not remembered) and `core.memory` (one 64-byte path buffer for the card delete
+function `0x402E6B78`, checked by two instruction words; without it the choice is written once and
+not updated), one 4 KiB code page (`0x4127E000`), default stacks.
 
 ## Build
 
@@ -232,6 +234,8 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | v0.3.0 (zf-topscreen) on a real camera: decimal point lit | passed |
 | zf-qemu, v0.3.1 burst speed: the MCU drew `7.0` (CH NEF), `7.8` (CH JPEG), `7.0` / `7.8` (CH extended + HLG) with the point; ` 1`, ` 5`, ` 7` (CL), `11`, `14`, `15`, `30` and `--` unchanged | passed |
 | Host unit test, v0.4.0 live rate: 12-bit NEF in H+ with intervals 71 / 66 / 62 ms → `14` / `15` / `16`; JPEG at 62 ms → `16`; 14-bit NEF at 89 ms → `11`; electronic shutter at 66 ms and EFCS at 62 ms → `15` / `16`; CH 12-bit at 128 ms → `7.8`; unread or out-of-range interval → the manual's rate; HLG; interval address for every shutter / column | passed |
+| zf-qemu, v0.5.0 one save file: `zfts0000.sel` (`m=1`) and `zfts0001.sel` (`m=2`), no `zfts.sel` → Burst speed applied (display `15` with zf-burst at 15 fps), card afterwards holds `ZFTS.SEL` (`m=2`) and no numbered files | passed |
+| Host unit test, v0.5.0: remove paths fit the 64-byte buffer; numbered files only → save `zfts.sel` and delete them; `zfts.sel` present → keep it, delete numbered; without remove or `card.files` nothing is deleted | passed |
 | zf-qemu, v0.4.0 with zf-burst v0.2.0 (*H+ speed* 16 fps), H+ with NEF: zf-burst set 12-bit and wrote 62 ms to the three 12-bit CH extended words; the module read bit depth 0 and showed `16` from the first poll on | passed |
 
 ## Disclaimer

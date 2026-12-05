@@ -35,6 +35,7 @@ static void live(const char *n, uint32_t sub, uint32_t sh, uint32_t raw, uint32_
     for (int i = 0; i < BR_COUNT; ++i) burst_rd[i] = v[i];
     flash_off = 0; chk(n, mailbox_burst(burst_from_reads()), l, r, dot);
 }
+static void ok1(const char *n, int c) { if (!c) { ++fails; printf("FAIL %s\n", n); } else printf("ok   %s\n", n); }
 int main(void) {
     const unsigned B = 0xff, D = 0x65;
     burst("S", 0,0,1,0,0,0,0,0, D,D,0);
@@ -71,6 +72,22 @@ int main(void) {
     shots("half buf 0", 87, 0, 0x01000000u, B,0,0); shots("half buf 120 -> 99", 87, 120, 0x01000000u, 9,9,0);
     shots("other bytes only", 1234, 43, 0x00ffffffu, 1,2,1); shots("unread remain", UINT32_MAX, 43, 0, D,D,0);
     shots("half unread -> remain", 5600, 43, UINT32_MAX, 5,6,1);
+    /* one zfts.sel: remove paths, migration from numbered files */
+    { char t[32], nm[16]; uint32_t n = sel_path(t, sizeof(t), SEL_FILE);
+      ok1("main path", strcmp(t, "A:\\FENESTRA\\zfts.sel") == 0 && n == 21u);
+      sel_name(nm, 0x1fu); n = sel_path(t, sizeof(t), nm);
+      ok1("numbered path fits", strcmp(t, "A:\\FENESTRA\\zfts001f.sel") == 0 && n == 25u && n <= MEM_BYTES - LEG_OFF); }
+    files_handle = 5u; rm_handle = 9u;
+    save_pending = 0u; have_main = 0u; sel_last1 = 4u; sel_scan_done();
+    ok1("numbered only: save zfts.sel, delete 4", save_pending == 1u && leg_n == 4u);
+    save_pending = 0u; have_main = 1u; sel_last1 = 3u; sel_scan_done();
+    ok1("zfts.sel + numbered: keep, delete 3", save_pending == 0u && leg_n == 3u);
+    save_pending = 0u; have_main = 1u; sel_last1 = 0u; sel_scan_done();
+    ok1("zfts.sel only: nothing", save_pending == 0u && leg_n == 0u);
+    rm_handle = 0u; save_pending = 0u; have_main = 0u; sel_last1 = 2u; sel_scan_done();
+    ok1("no remove: first zfts.sel, numbered kept", save_pending == 1u && leg_n == 0u);
+    files_handle = 0u; save_pending = 0u; have_main = 0u; sel_last1 = 2u; sel_scan_done();
+    ok1("no card.files: nothing", save_pending == 0u);
     printf("%s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
 }
