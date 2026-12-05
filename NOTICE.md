@@ -19,6 +19,6 @@ modules, or vendor resources. The four-byte instruction words in `src/zf_topbatt
 `tools/generate_payload.py` are the minimum needed to check that a hook site holds the expected
 instruction before it is changed. Users supply their own camera and firmware.
 
-The software is provided without warranty, as stated in `LICENSE`. Experimental firmware modules
-can cause data loss, card corruption, or camera malfunction; passing emulator checks is not a
-guarantee of safe operation on a camera.
+The software is provided without warranty, as stated in `LICENSE`. Firmware modules
+can cause data loss, card corruption, or camera malfunction; a successful test on one camera is
+not a guarantee of safe operation on every camera.

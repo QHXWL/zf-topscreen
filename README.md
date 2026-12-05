@@ -17,10 +17,9 @@ The module only changes those two digits; it adds nothing to the rear LCD, EVF, 
 It can be loaded together with other modules, including a separate rear-LCD/EVF battery module.
 
 > [!WARNING]
-> **Experimental. Not tested on a real camera yet.** It was tested only in the zf-qemu emulator
-> (see [Test status](#test-status)). Firmware modules run with full privileges inside the camera
-> firmware. A fault can freeze or crash the camera, corrupt a memory card, or require removing
-> the battery. You use it at your own risk; see [Disclaimer](#disclaimer).
+> Firmware modules run with full privileges inside the camera firmware. A fault can freeze or
+> crash the camera, corrupt a memory card, or require removing the battery. You use it at your
+> own risk; see [Disclaimer](#disclaimer).
 
 ## Requirements
 
@@ -111,7 +110,7 @@ firmware is included here.
 | zf-qemu, Fenestra link81, real body-MCU firmware drawing the panel: hooks installed after activation; battery value replaces the aperture and stays through aperture changes (f/16, f/1.2, f/5.6), the photo/movie switch, menu open/close and playback (the panel itself is off while playback is shown, as on stock firmware) | passed |
 | zf-qemu, panel segments for `FL`, ` 7`, `--`, `42`, `63` (from forced mailbox values and forced battery readings 100 / 7 / 63); battery 255 ignored | passed |
 | zf-qemu, "Aperture (stock)": display returns to `5.6` with its decimal point | passed |
-| Real camera | **not tested** |
+| Nikon Zf C 3.01 with Fenestra (real camera) | passed |
 
 ## Disclaimer
 
