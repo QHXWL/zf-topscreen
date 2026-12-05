@@ -197,7 +197,7 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | zf-qemu，菜单：连拍 → 电量 → 连拍 → 剩余张数 写入 `zfts0001.sel` … `zfts0003.sel`（`m=1`、`m=2`、`m=3`） | 通过 |
 | 尼康 Zf C 3.01 + Fenestra（真机），电量模式 | 通过 |
 | v0.2.0 真机：连拍速度和剩余张数的数值正确，但小数点不亮（`7.0` 显示成 `70`）；v0.3.0 让小数点使用数字的属性，已修复 | 真机发现 |
-| v0.3.0（zf-topscreen）真机 | 尚未测试 |
+| v0.3.0（zf-topscreen）真机：小数点点亮 | 通过 |
 
 ## 免责声明
 

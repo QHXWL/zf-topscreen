@@ -223,7 +223,7 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | zf-qemu, menu: Burst → Battery → Burst → Shots left wrote `zfts0001.sel` … `zfts0003.sel` (`m=1`, `m=2`, `m=3`) | passed |
 | Nikon Zf C 3.01 with Fenestra (real camera), battery mode | passed |
 | v0.2.0 on a real camera: burst and shots-left values right, but the decimal point stayed dark (`7.0` read as `70`); fixed in v0.3.0 by giving the point the digits' attribute | found on camera |
-| v0.3.0 (zf-topscreen) on a real camera | not yet tested |
+| v0.3.0 (zf-topscreen) on a real camera: decimal point lit | passed |
 
 ## Disclaimer
 
