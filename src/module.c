@@ -18,7 +18,27 @@
  * no valid reading -> "--". Nothing is drawn on the LCD / EVF / HDMI.
  *
  * Coexists with other modules: uses only its own cave page and two hook words; the battery
- * address is only read. Menu "Top display": Battery % / Aperture (stock).
+ * address and the Data Store words below are only read.
+ * Menu "Top display": Aperture (stock) / Battery % / Burst speed / Shots left (K).
+ *
+ * Burst speed: the frame rate the current settings give, from the Zf reference manual
+ * (fixed combinations, fps): CL = d1 setting (1..7); CH NEF 7.0 / EFCS 8.2 / electronic 6.5,
+ * JPEG-HEIF 7.8 / 9.4 / 10; CH extended NEF 11 / 11 / 8.3, JPEG-HEIF 14 / 14 / 15 (HLG: CH
+ * rates); C15 15; C30 30. S shows "--". Self-timer: the c2 delay (2 / 5 / 10 / 20), flashing.
+ * Inputs are C3.01 Data Store u32 items (static descriptors 0x43DC37C8 + index * 0x18, same
+ * index and RAM address in stock and the Fenestra cores): release mode #88, self-timer #89,
+ * continuous sub-mode #2373 (0 CL, 1 CH, 2 CH+, 3 C30, 6 C15), CL speed #913 (fps - 1),
+ * shutter in use #2565 (0 mechanical, 1 EFCS, 2 electronic), RAW recorded #2357,
+ * tone mode #322 (1 HLG), self-timer delay #906 (0..3 = 2 / 5 / 10 / 20 s).
+ *
+ * Shots left: remaining shots in thousands, "x.y" with the decimal point always on (x = 1000s,
+ * y = 100s, rounded down: 1234 -> 1.2; 1..199 -> 0.1; 0 -> "0.0" flashing); from 10000 two
+ * digits without the point
+ * (12345 -> 12, max 99). While the shutter is half-pressed: the buffer ("r" count) as a whole
+ * number, 1 digit = 1 shot (blank + digit below 10, max 99). Inputs: Data Store #2666 remaining
+ * shots (0x0A03E5C6AC), #2668 buffer (0x0A03E5C6B4), and the half-press byte of the live HUD
+ * state 0x0A0341C9B0 + 0x3F, the byte the rear counter formatter (0x4042BCF0) tests to switch
+ * from the remaining count to "r%03d" of +0x1C8.
  * STOP: mailbox "TABR" (restore), hook A off, wait (<= 1.5 s) until the stock characters are
  * back on the display, hook B off, mailbox 0.
  *
@@ -46,6 +66,33 @@ enum { UI_PAGE_ID = 1u, UI_MODE_ID = 2u, UI_STATUS_ID = 3u };
 #define SELRAM_OFF      0x1f8u                     /* cave offset of the RAM copy of the choice */
 #define SELRAM_MAGIC    UINT32_C(0x4c534254)       /* "TBSL" | choice << 32 */
 #define SEL_MAX_SEQ     0xffffu
+#define FLASH_MS        500u                       /* self-timer flash: on / off half period */
+#define POLL_SHOTS_MS   200u                       /* shots left: follow the half-press quickly */
+
+enum { DISP_APERTURE = 0u, DISP_BATTERY = 1u, DISP_BURST = 2u, DISP_SHOTS = 3u, DISP_COUNT = 4u };
+
+/* Shots-left inputs (u32 reads; the half-press flag is the top byte of the word at 0x...C9EC). */
+enum { SH_REMAIN = 0u, SH_BUFFER, SH_HALF, SH_COUNT };
+static const uint64_t shots_addr[SH_COUNT] = {
+    UINT64_C(0x0a03e5c6ac), UINT64_C(0x0a03e5c6b4), UINT64_C(0x0a0341c9ec)
+};
+#define SHOTS_NONE      0xffffffffu                /* "--" */
+#define SHOTS_BUFFER    0x80000000u                /* | buffer count (half-press) */
+
+/* Burst inputs: C3.01 Data Store u32 items (see the header comment). */
+enum { BR_REL = 0u, BR_TIMER, BR_SUB, BR_CL, BR_SHUT, BR_RAW, BR_TONE, BR_DELAY, BR_COUNT };
+static const uint64_t burst_addr[BR_COUNT] = {
+    UINT64_C(0x0a03e4a87c), UINT64_C(0x0a03e4a880), UINT64_C(0x0a03e5c250), UINT64_C(0x0a03e4e814),
+    UINT64_C(0x0a03e5c568), UINT64_C(0x0a03e5c204), UINT64_C(0x0a03e4af48), UINT64_C(0x0a03e4e7f8)
+};
+/* CH / CH extended, fps x 10: [extended][RAW][0 mechanical, 1 EFCS, 2 electronic]. */
+static const uint16_t ch_fps10[2][2][3] = {
+    { { 78u, 94u, 100u }, { 70u, 82u, 65u } },
+    { { 140u, 140u, 150u }, { 110u, 110u, 83u } }
+};
+#define BURST_NONE      0u                         /* "--" (S, or settings not recognised) */
+#define BURST_WHOLE     0x10000u                   /* | fps x 10: show as a whole number (CL) */
+#define BURST_TIMER     0x20000u                   /* | seconds */
 _Static_assert(ZF_TOPBATT_PAYLOAD_BYTES <= SELRAM_OFF && SELRAM_OFF + 8u <= 0x1000u, "SEL RAM word outside the stub");
 
 /* MCU top-display font codes (ExMCU table 0x08050670 -> 7-segment font 0x0805076A). */
@@ -62,7 +109,7 @@ enum {
     ST_DECL_CAVE, ST_OPEN_CAVE, ST_UPLOAD_CAVE, ST_CLEAN_CAVE, ST_SYNC_CAVE,
     ST_WRITE_HOOK, ST_CLEAN_HOOK, ST_SYNC_HOOK,
     ST_UI_QUERY, ST_UI_PAGE, ST_UI_MODE, ST_UI_STATUS,
-    ST_IDLE, ST_EVENTS, ST_SAMPLE_1, ST_SAMPLE_2, ST_WRITE_MBOX, ST_SYNC_STATUS,
+    ST_IDLE, ST_EVENTS, ST_SAMPLE_1, ST_SAMPLE_2, ST_BURST_READ, ST_WRITE_MBOX, ST_SYNC_STATUS,
     ST_STOP_READ_BODY, ST_STOP_READ_SRC,
     ST_DISABLED
 };
@@ -74,7 +121,9 @@ static uint64_t trans_handle, mach_handle, cave_handle, pa_cave;
 static uint64_t hook_pas[ZF_TOPBATT_HOOK_COUNT];
 static uint32_t hook_cur[ZF_TOPBATT_HOOK_COUNT];
 static uint32_t want_word;
-static uint32_t show_battery = 1u;
+static uint32_t disp_mode = DISP_BATTERY;
+static uint32_t burst_rd[BR_COUNT], burst_idx, burst_code = BURST_NONE, flash_off, shots_code = SHOTS_NONE;
+static uint64_t flash_ms;
 static uint32_t sample_a, battery_pct = BATT_UNKNOWN;
 static uint64_t mbox_cur, mbox_want, next_poll_ms, stop_deadline, body_chars;
 static uint64_t files_handle, file_handle;
@@ -129,7 +178,7 @@ static int sel_probe_result(int exists) {
 
 static uint32_t sel_format(char *t, uint32_t cap) {       /* "zf-topbatt m=N\n" */
     uint32_t n = append(t, 0u, cap, "zf-topbatt m=");
-    if (n + 2u < cap) { t[n++] = (char)('0' + (show_battery ? 1 : 0)); t[n++] = '\n'; t[n] = '\0'; }
+    if (n + 2u < cap) { t[n++] = (char)('0' + disp_mode); t[n++] = '\n'; t[n] = '\0'; }
     return n;
 }
 
@@ -137,8 +186,8 @@ static int sel_parse(const uint8_t *b, uint32_t n) {
     static const char tag[] = "zf-topbatt";
     for (uint32_t i = 0u; i + 1u < sizeof(tag); ++i) if (i >= n || b[i] != (uint8_t)tag[i]) return 0;
     for (uint32_t i = sizeof(tag) - 1u; i + 2u < n; ++i)
-        if (b[i] == 'm' && b[i + 1u] == '=' && (b[i + 2u] == '0' || b[i + 2u] == '1')) {
-            show_battery = b[i + 2u] == '1';
+        if (b[i] == 'm' && b[i + 1u] == '=' && b[i + 2u] >= '0' && b[i + 2u] < (uint8_t)('0' + DISP_COUNT)) {
+            disp_mode = (uint32_t)(b[i + 2u] - '0');
             return 1;
         }
     return 0;
@@ -166,8 +215,72 @@ static uint64_t mailbox_show(uint32_t pct) {
     return (uint64_t)ZF_TOPBATT_MAGIC_SHOW | ((uint64_t)l << 32) | ((uint64_t)r << 40);
 }
 
+/* Burst inputs -> BURST_NONE, BURST_WHOLE | fps x 10, fps x 10 (one decimal below 10), or
+ * BURST_TIMER | seconds. Any unread or unknown value gives BURST_NONE. */
+static uint32_t burst_from_reads(void) {
+    const uint32_t *r = burst_rd;
+    if (r[BR_TIMER] == 1u) {
+        static const uint8_t secs[4] = { 2u, 5u, 10u, 20u };
+        return r[BR_DELAY] < 4u ? BURST_TIMER | secs[r[BR_DELAY]] : BURST_NONE;
+    }
+    if (r[BR_TIMER] != 0u || r[BR_REL] != 1u) return BURST_NONE;     /* S (0) or unknown */
+    switch (r[BR_SUB]) {
+    case 0u: return r[BR_CL] < 7u ? BURST_WHOLE | ((r[BR_CL] + 1u) * 10u) : BURST_NONE;
+    case 1u: case 2u:
+        if (r[BR_SHUT] > 2u || r[BR_RAW] > 1u) return BURST_NONE;
+        return ch_fps10[r[BR_SUB] == 2u && r[BR_TONE] != 1u][r[BR_RAW]][r[BR_SHUT]];
+    case 6u: return 150u;
+    case 3u: return 300u;
+    default: return BURST_NONE;
+    }
+}
+
+static uint64_t mailbox_chars(uint32_t l, uint32_t r, uint32_t dot) {
+    /* [7] = 0: keep the stock digit attributes (visibility/power). */
+    return (uint64_t)ZF_TOPBATT_MAGIC_SHOW | ((uint64_t)l << 32) | ((uint64_t)r << 40) | ((uint64_t)dot << 48);
+}
+
+static uint64_t mailbox_burst(uint32_t code) {
+    if (code & BURST_TIMER) {
+        uint32_t s = code & 0xffu;
+        if (flash_off) return mailbox_chars(CH_BLANK, CH_BLANK, 0u);
+        return mailbox_chars(s >= 10u ? s / 10u : CH_BLANK, s % 10u, 0u);
+    }
+    uint32_t f = code & 0xffffu;
+    if (code == BURST_NONE || f == 0u || f >= 1000u) return mailbox_chars(CH_DASH, CH_DASH, 0u);
+    if (f >= 100u) return mailbox_chars(f / 100u, (f / 10u) % 10u, 0u);       /* 10..99 fps */
+    if (code & BURST_WHOLE) return mailbox_chars(CH_BLANK, f / 10u, 0u);    /* " 5" */
+    return mailbox_chars(f / 10u, f % 10u, 3u);                              /* "7.8": stock dot attribute */
+}
+
+static uint32_t shots_from_reads(void) {
+    const uint32_t *r = burst_rd;
+    if (r[SH_HALF] != UINT32_MAX && (r[SH_HALF] >> 24) != 0u && r[SH_BUFFER] < 0x10000u)
+        return SHOTS_BUFFER | r[SH_BUFFER];
+    if (r[SH_REMAIN] >= 0x10000000u) return SHOTS_NONE;               /* unread or not a count */
+    return r[SH_REMAIN];
+}
+
+static uint64_t mailbox_shots(uint32_t code) {
+    if (code == SHOTS_NONE) return mailbox_chars(CH_DASH, CH_DASH, 0u);
+    if (code & SHOTS_BUFFER) {
+        uint32_t b = code & 0xffffu;
+        if (b > 99u) b = 99u;
+        return mailbox_chars(b >= 10u ? b / 10u : CH_BLANK, b % 10u, 0u);   /* 1 digit = 1 shot */
+    }
+    if (code == 0u) return flash_off ? mailbox_chars(CH_BLANK, CH_BLANK, 0u) : mailbox_chars(0u, 0u, 3u);  /* card full */
+    if (code < 100u) return mailbox_chars(0u, 1u, 3u);                   /* 1..99 -> "0.1", never 0.0 */
+    if (code < 10000u) return mailbox_chars(code / 1000u, (code / 100u) % 10u, 3u);   /* "1.2" */
+    uint32_t k = code / 1000u;
+    if (k > 99u) k = 99u;
+    return mailbox_chars(k / 10u, k % 10u, 0u);                          /* "12" = 12 K */
+}
+
 static uint64_t mailbox_wanted(void) {
-    return show_battery ? mailbox_show(battery_pct) : (uint64_t)ZF_TOPBATT_MAGIC_RESTORE;
+    if (disp_mode == DISP_BATTERY) return mailbox_show(battery_pct);
+    if (disp_mode == DISP_BURST) return mailbox_burst(burst_code);
+    if (disp_mode == DISP_SHOTS) return mailbox_shots(shots_code);
+    return (uint64_t)ZF_TOPBATT_MAGIC_RESTORE;
 }
 
 static uint32_t hooks_live(void) {
@@ -180,8 +293,41 @@ static void status_text(char *out, uint32_t cap) {
     uint32_t p = 0u;
     out[0] = '\0';
     if (preflight_err) { append(out, p, cap, "Preflight guard (stock kept)"); return; }
-    p = append(out, p, cap, show_battery ? "Battery " : "Aperture ");
-    if (show_battery) {
+    if (disp_mode == DISP_SHOTS) {
+        char n[12];
+        uint32_t v = shots_code & ~SHOTS_BUFFER, k = 0u;
+        char t[12];
+        p = append(out, p, cap, shots_code == SHOTS_NONE ? "Shots -- " : (shots_code & SHOTS_BUFFER) ? "Buffer " : "Shots ");
+        if (shots_code != SHOTS_NONE) {
+            do { t[k++] = (char)('0' + v % 10u); v /= 10u; } while (v && k < sizeof(t));
+            for (uint32_t i = 0u; i < k; ++i) n[i] = t[k - 1u - i];
+            n[k] = '\0';
+            p = append(out, p, cap, n);
+            p = append(out, p, cap, " ");
+        }
+    } else if (disp_mode == DISP_BURST) {
+        char n[8] = {0};
+        uint32_t f = burst_code & 0xffffu, k = 0u;
+        if (burst_code & BURST_TIMER) {
+            p = append(out, p, cap, "Timer ");
+            if (f >= 10u) n[k++] = (char)('0' + f / 10u);
+            n[k++] = (char)('0' + f % 10u);
+            p = append(out, p, cap, n);
+            p = append(out, p, cap, " s ");
+        } else if (burst_code == BURST_NONE) {
+            p = append(out, p, cap, "No burst ");
+        } else {
+            p = append(out, p, cap, "Burst ");
+            if (f >= 100u) n[k++] = (char)('0' + f / 100u);
+            n[k++] = (char)('0' + (f / 10u) % 10u);
+            if (f < 100u && !(burst_code & BURST_WHOLE)) { n[k++] = '.'; n[k++] = (char)('0' + f % 10u); }
+            p = append(out, p, cap, n);
+            p = append(out, p, cap, " fps ");
+        }
+    } else {
+        p = append(out, p, cap, disp_mode == DISP_BATTERY ? "Battery " : "Aperture ");
+    }
+    if (disp_mode == DISP_BATTERY) {
         char n[4] = {0};
         if (battery_pct == BATT_UNKNOWN) { n[0] = '-'; n[1] = '-'; }
         else if (battery_pct == 100u) { n[0] = '1'; n[1] = '0'; n[2] = '0'; }
@@ -201,15 +347,17 @@ static FxResult submit_ui(const FxServiceModule *api, uint32_t st) {
         c.id = UI_PAGE_ID; c.kind = FX_UI_PAGE;
         if (ui_caps & FX_UI_CAP_ROOT) c.flags |= FX_UI_ROOT;
         copy_str(c.label, sizeof(c.label), "Top display battery");
-        copy_str(c.text, sizeof(c.text), "Battery % on the aperture digits");
+        copy_str(c.text, sizeof(c.text), "Battery, burst, shots left");
     } else if (st == ST_UI_MODE) {
         c.id = UI_MODE_ID; c.parent = UI_PAGE_ID; c.kind = FX_UI_CHOICE;
-        c.option_count = 2u; c.value = show_battery;
+        c.option_count = DISP_COUNT; c.value = disp_mode;
         if (preflight_err) c.flags &= ~(uint32_t)FX_UI_ENABLED;
         copy_str(c.label, sizeof(c.label), "Top display");
-        copy_str(c.text, sizeof(c.text), "100% = FL");
+        copy_str(c.text, sizeof(c.text), "FL = 100%, burst in fps");
         copy_str(c.options[0], sizeof(c.options[0]), "Aperture (stock)");
         copy_str(c.options[1], sizeof(c.options[1]), "Battery %");
+        copy_str(c.options[2], sizeof(c.options[2]), "Burst speed");
+        copy_str(c.options[3], sizeof(c.options[3]), "Shots left (K)");
     } else {
         c.id = UI_STATUS_ID; c.parent = UI_PAGE_ID; c.kind = FX_UI_ACTION;
         copy_str(c.label, sizeof(c.label), "Status");
@@ -342,8 +490,8 @@ int fenestra_module_entry(const FxModuleServices *base) {
             break;
         }
         case ST_READ_SELRAM:
-            if (ok && (uint32_t)reply.value[0] == SELRAM_MAGIC && (reply.value[0] >> 32) < 2u) {
-                show_battery = (uint32_t)(reply.value[0] >> 32);
+            if (ok && (uint32_t)reply.value[0] == SELRAM_MAGIC && (reply.value[0] >> 32) < DISP_COUNT) {
+                disp_mode = (uint32_t)(reply.value[0] >> 32);
                 sel_from_ram = 1u;                      /* module restart: RAM wins over the file */
             }
             stage = ST_OPEN_FILES;
@@ -449,9 +597,9 @@ int fenestra_module_entry(const FxModuleServices *base) {
             if (ok && reply.bytes == sizeof(FxUiEvent)) {
                 FxUiEvent ev;
                 for (uint32_t i = 0u; i < sizeof(ev); ++i) ((uint8_t *)&ev)[i] = reply.data[i];
-                if (ev.event == FX_INPUT_CHANGE && ev.control == UI_MODE_ID && ev.value < 2u && !preflight_err) {
-                    if (show_battery != ev.value) { selram_pending = 1u; save_pending = files_handle != 0u; }
-                    show_battery = ev.value;
+                if (ev.event == FX_INPUT_CHANGE && ev.control == UI_MODE_ID && ev.value < DISP_COUNT && !preflight_err) {
+                    if (disp_mode != ev.value) { selram_pending = 1u; save_pending = files_handle != 0u; }
+                    disp_mode = ev.value;
                     next_poll_ms = 0u;                  /* apply at once */
                 } else if (ev.event == FX_INPUT_ACTIVATE && ev.control == UI_STATUS_ID) {
                     stage = ST_SYNC_STATUS;
@@ -469,6 +617,26 @@ int fenestra_module_entry(const FxModuleServices *base) {
             mbox_want = mailbox_wanted();
             if (mbox_want != mbox_cur) stage = ST_WRITE_MBOX;
             else stage = (old != battery_pct) ? ST_SYNC_STATUS : ST_IDLE;
+            break;
+        }
+        case ST_BURST_READ: {
+            burst_rd[burst_idx] = ok ? (uint32_t)reply.value[0] : UINT32_MAX;
+            if (++burst_idx < (disp_mode == DISP_SHOTS ? SH_COUNT : BR_COUNT)) break;   /* next input */
+            uint32_t old;
+            if (disp_mode == DISP_SHOTS) {
+                old = shots_code;
+                shots_code = shots_from_reads();
+                old = old != shots_code;
+                if (shots_code != 0u) flash_off = 0u;
+            } else {
+                old = burst_code;
+                burst_code = burst_from_reads();
+                old = old != burst_code;
+                if (!(burst_code & BURST_TIMER)) flash_off = 0u;
+            }
+            mbox_want = mailbox_wanted();
+            if (mbox_want != mbox_cur) stage = ST_WRITE_MBOX;
+            else stage = old ? ST_SYNC_STATUS : ST_IDLE;
             break;
         }
         case ST_WRITE_MBOX:
@@ -495,8 +663,15 @@ int fenestra_module_entry(const FxModuleServices *base) {
 
     if (stage == ST_IDLE) {
         if (!preflight_err && hooks_live() == ZF_TOPBATT_HOOK_COUNT && now >= next_poll_ms) {
-            next_poll_ms = now + POLL_MS;
-            stage = ST_SAMPLE_1;
+            next_poll_ms = now + (disp_mode == DISP_SHOTS ? POLL_SHOTS_MS : POLL_MS);
+            if (disp_mode == DISP_BURST || disp_mode == DISP_SHOTS) {
+                const int flashing = disp_mode == DISP_BURST ? (burst_code & BURST_TIMER) != 0u : shots_code == 0u;
+                if (flashing && now >= flash_ms) { flash_ms = now + FLASH_MS; flash_off ^= 1u; }
+                burst_idx = 0u;
+                stage = ST_BURST_READ;
+            } else {
+                stage = ST_SAMPLE_1;
+            }
         } else if (selram_pending && pa_cave) {
             stage = ST_WRITE_SELRAM;
         } else if (save_pending && files_handle) {
@@ -518,7 +693,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
     case ST_READ_SELRAM:  (void)machine(api, FX_MACHINE_READ, ZF_TOPBATT_CAVE_VA + SELRAM_OFF, 0u, 8u); break;
     case ST_WRITE_SELRAM:
         (void)machine(api, FX_MACHINE_WRITE, pa_cave + SELRAM_OFF,
-                      (uint64_t)SELRAM_MAGIC | ((uint64_t)(show_battery ? 1u : 0u) << 32), 8u);
+                      (uint64_t)SELRAM_MAGIC | ((uint64_t)disp_mode << 32), 8u);
         break;
     case ST_OPEN_FILES:   (void)fx_sdk_open(&client, api, "card.files", 1u); break;
     case ST_SEL_PROBE: case ST_SEL_READ_OPEN: case ST_SAVE_OPEN: {
@@ -564,6 +739,9 @@ int fenestra_module_entry(const FxModuleServices *base) {
     case ST_EVENTS:       (void)fx_sdk_events(&client, api); break;
     case ST_SAMPLE_1:
     case ST_SAMPLE_2:     (void)machine(api, FX_MACHINE_READ, ZF_TOPBATT_BATTERY_ADDR, 0u, 4u); break;
+    case ST_BURST_READ:
+        (void)machine(api, FX_MACHINE_READ, disp_mode == DISP_SHOTS ? shots_addr[burst_idx] : burst_addr[burst_idx], 0u, 4u);
+        break;
     case ST_WRITE_MBOX:   (void)machine(api, FX_MACHINE_WRITE, pa_cave + ZF_TOPBATT_MBOX_OFF, mbox_want, 8u); break;
     case ST_STOP_READ_BODY: (void)machine(api, FX_MACHINE_READ, ZF_TOPBATT_BODY_CHARS, 0u, 8u); break;
     case ST_STOP_READ_SRC:  (void)machine(api, FX_MACHINE_READ, SOURCE_WORD, 0u, 8u); break;

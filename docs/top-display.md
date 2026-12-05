@@ -64,5 +64,52 @@ from outside is cleared at the start of the next cycle).
   `"TABT"` + left + right + dot attribute + digit-attribute override (0 = keep stock), or
   `"TABR"` = return to the stock characters.
 - Remembered choice (module only, the stub never reads it): 8 bytes at cave `+0x1F8`
-  (`0x4127E1F8`), `"TBSL"` + choice (0 aperture, 1 battery). It survives a module restart and is
+  (`0x4127E1F8`), `"TBSL"` + choice (0 aperture, 1 battery, 2 burst speed, 3 shots left). It survives a module restart and is
   zero after a power cycle; when present it wins over the newest `FENESTRA/zftbNNNN.sel`.
+
+## Burst speed inputs
+
+The firmware keeps camera settings in a Data Store: an item descriptor table at `0x43DC37C8`
+(stride `0x18`: type u32, size u32, RAM address u64, ROM default u64). Burst speed reads these
+u32 items (the module only reads them). They were found by changing each setting in zf-qemu and
+comparing the store before and after; the descriptor index and RAM address are the same in the
+stock C 3.01 EG and in the Fenestra cores.
+
+| Item | RAM address | Values |
+|---|---|---|
+| #88 release mode | `0x0A03E4A87C` | 0 single frame, 1 continuous or self-timer |
+| #89 self-timer | `0x0A03E4A880` | 1 self-timer (release mode stays 1) |
+| #2373 continuous mode | `0x0A03E5C250` | 0 CL, 1 CH, 2 CH extended, 3 C30, 6 C15 (stale in S) |
+| #913 d1 CL speed | `0x0A03E4E814` | fps − 1 (0–6) |
+| #2565 shutter in use | `0x0A03E5C568` | 0 mechanical, 1 electronic front-curtain, 2 electronic (silent mode) |
+| #2357 RAW recorded | `0x0A03E5C204` | 1 NEF or NEF + JPEG/HEIF, 0 JPEG/HEIF |
+| #322 tone mode | `0x0A03E4AF48` | 0 SDR, 1 HLG |
+| #906 c2 self-timer delay | `0x0A03E4E7F8` | 0 / 1 / 2 / 3 = 2 / 5 / 10 / 20 s |
+
+The PTP still-capture-mode getter (`0x4085ADD0`, table `0x43ECF424`) reads the same three
+release-mode items. The d6 *Shutter type* setting itself is item #1135 (`0x0A03E4EBDC`: 0
+mechanical, 1 EFCS, 2 Auto); the module uses #2565 instead, so Auto follows the camera's choice.
+
+Rates below 10 fps use mailbox byte 6 = 3, the decimal-point attribute stock uses for `5.6`.
+The self-timer delay flashes by alternating the characters with two blanks (`0xFF`) every 0.5 s;
+entry B re-sends on each change.
+
+## Shots-left inputs
+
+The rear screen's bottom-right counter is formatted by `0x4042BCF0` from the live HUD state at
+`0x0A0341C9B0` (code identical in the stock C 3.01 EG and the Fenestra cores). If byte `+0x3F` is
+non-zero (shutter half-pressed) it prints `"r%03d"` of `+0x1C8` (buffer, capped at 999);
+otherwise it prints the remaining count `+0x1BC` (`"%d"`, `"%d.%dk"`, `"%dk"`). The HUD copies
+its counts from the Data Store; the module reads the Data Store items and only the half-press
+byte from the HUD state:
+
+| Input | Address | Values |
+|---|---|---|
+| Data Store #2666 shots left | `0x0A03E5C6AC` | u32 count |
+| Data Store #2668 buffer | `0x0A03E5C6B4` | u32 count |
+| HUD half-press byte `+0x3F` | `0x0A0341C9EF` (read as the top byte of the word at `0x0A0341C9EC`) | 0 released, non-zero half-pressed |
+
+In zf-qemu (RAW, H+) these read 87 / 43 and the rear counter showed `87` / `r043`; with JPEG fine
+246 / 50 and `246` / `r050`. The half-press byte followed MCU pin PG1 (release-half contact).
+Below 10,000 the mailbox carries the decimal-point attribute 3 (`x.y`), from 10,000 none. 1–199 shots give `0.1`;
+0 shots alternate `0.0` with two blanks every 0.5 s.
