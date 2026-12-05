@@ -1,4 +1,4 @@
-/* zf-topbatt cave stubs (Nikon Zf C3.01: stock 03.01.00 code, Fenestra link81).
+/* zf-topbatt cave stubs (Nikon Zf C3.01).
  *
  * The EXPEED sends the top-display state to the body MCU as family 8 / kind 5 (240 B).
  * Top-display manager 0x0A02ADB498, one record (0x0A02ADB318, id 5). Each update cycle:

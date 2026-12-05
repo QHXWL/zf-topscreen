@@ -2,8 +2,7 @@
 """Generate zf_topbatt_payload.h for zf-topbatt.wlm (Nikon Zf C3.01).
 
 Assembles src/stub.S at the DRAM cave 0x4127E000 with aarch64 binutils and, for every EG image
-given with --eg (your own decrypted Zf C3.01 EG payloads, e.g. stock 03.01.00 or a Fenestra
-link81 03.01.01 build), checks:
+given with --eg (your own decrypted Zf C3.01 EG payloads), checks:
   - hook A 0x40FE1698 `str x20,[x19]` (serializer epilogue), join 0x40FE169C;
   - hook B 0x408851E8 `tbz w0,#0,0x408851F8` (top-display updater result), 0x408851EC..F4;
   - the serializer 0x40FE10B8 builds its body in 0x0A03F16B64 and is the only code that does;

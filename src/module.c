@@ -1,7 +1,7 @@
 /* zf-topbatt.wlm -- battery percentage on the Nikon Zf top display (C3.01).
  *
- * Runs on Fenestra for the Zf C3.01 (link81 port, module_identity 6891edd2...) and on any C3.01
- * EG whose top-display code is unchanged; tools/generate_payload.py --eg checks an EG image.
+ * Built against WonderLantern/Fenestra v0.1.0-2-g67ca45f, target zf-c301. Needs a C3.01 EG whose
+ * top-display code is unchanged; tools/generate_payload.py --eg checks an EG image.
  *
  * The top display is two segment digits driven by the body MCU. The EXPEED sends what it shows
  * as MCU message family 8 / route 2 / kind 5; every send of it goes through one serializer

@@ -26,8 +26,9 @@ It can be loaded together with other modules, including a separate rear-LCD/EVF 
 
 ## Requirements
 
-- Nikon Zf with firmware **C 3.01** and a working Fenestra installation (the hardware-tested
-  Zf `link81` port of Fenestra, `module_identity` `6891edd22d9a40042e4718480d29082682bbd12aea172c51f4f164b97f74fe08`).
+- Nikon Zf with firmware **C 3.01**.
+- Fenestra from [WonderLantern/Fenestra](https://github.com/WonderLantern/Fenestra), version
+  `v0.1.0-2-g67ca45f` (commit [`67ca45f`](https://github.com/WonderLantern/Fenestra/commit/67ca45f4a6d49a095ddf7ddb1dccd5954a56c780)), target `zf-c301`.
 - An exFAT memory card with the `FENESTRA` folder Fenestra uses.
 
 The module checks the firmware before it changes anything: it reads both code words it hooks and
@@ -86,15 +87,14 @@ Resources: Fenestra services `core.translation` and `core.machine`, one 4 KiB co
 
 ## Build
 
-You need a Fenestra source tree with the Zf C 3.01 (`zf-c301`) target, an AArch64 cross
-compiler, and GNU binutils for AArch64 (2.42 reproduces the published build).
+Build with the Fenestra version above, an AArch64 cross compiler and GNU binutils for AArch64
+(2.42 reproduces the released `.wlm`).
 
 ```sh
-# in this repository: regenerate the stub header (optional; the header is checked in)
-python3 tools/generate_payload.py --binutils-prefix aarch64-linux-gnu- \
-    --eg /path/to/your/zf-c301.eg.bin          # optional: verify hook sites in your own EG
+# optional: regenerate the stub header (checked in) and check the hook sites in your own EG
+python3 tools/generate_payload.py --binutils-prefix aarch64-linux-gnu- --eg /path/to/zf-c301.eg.bin
 
-# in your Fenestra checkout
+# in the Fenestra checkout
 mkdir -p modules/zf-topbatt && cp /path/to/zf-topbatt/src/* modules/zf-topbatt/
 python3 host/build_sdk_module.py modules/zf-topbatt/module.c \
     --id zf-topbatt --target zf-c301 --output-dir build/zf-topbatt
@@ -107,10 +107,10 @@ firmware is included here.
 
 | Check | Result |
 |---|---|
-| Hook sites, stub joins, and the whole top-display code identical in stock C 3.01.00 and Fenestra link81 03.01.01 EGs | passed (`tools/generate_payload.py --eg …`) |
+| Hook sites, stub joins and top-display code match the C 3.01 firmware | passed (`tools/generate_payload.py --eg …`) |
 | Only one routine in the image builds the kind-5 message | passed (same tool) |
 | `.wlm` package validation for `zf-c301` | passed |
-| zf-qemu, Fenestra link81, real body-MCU firmware drawing the panel: hooks installed after activation; battery value replaces the aperture and stays through aperture changes (f/16, f/1.2, f/5.6), the photo/movie switch, menu open/close and playback (the panel itself is off while playback is shown, as on stock firmware) | passed |
+| zf-qemu with the real body-MCU firmware drawing the panel: hooks installed after activation; battery value replaces the aperture and stays through aperture changes (f/16, f/1.2, f/5.6), the photo/movie switch, menu open/close and playback (the panel itself is off while playback is shown, as on stock firmware) | passed |
 | zf-qemu, panel segments for `FL`, ` 7`, `--`, `42`, `63` (from forced mailbox values and forced battery readings 100 / 7 / 63); battery 255 ignored | passed |
 | zf-qemu, "Aperture (stock)": display returns to `5.6` with its decimal point | passed |
 | Nikon Zf C 3.01 with Fenestra (real camera) | passed |
