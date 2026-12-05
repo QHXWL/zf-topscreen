@@ -1,9 +1,9 @@
 <p align="right"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
-# zf-topbatt — battery, burst speed and shots left on the Nikon Zf top display
+# zf-topscreen — battery, burst speed and shots left on the Nikon Zf top display
 
-A [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` module for the **Nikon Zf, firmware C 3.01**.
-The Zf's two-digit segment display on top of the camera normally shows the aperture. This module
+A [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` module for the **Nikon Zf, firmware C 3.01**
+(module file `zf-topbatt.wlm`, module id `zf-topbatt`). The Zf's two-digit segment display on top of the camera normally shows the aperture. This module
 lets you choose what it shows instead:
 
 | Mode (menu **Top display**) | What the top display shows | Example |
@@ -182,7 +182,7 @@ Build with the Fenestra version above, an AArch64 cross compiler and GNU binutil
 python3 tools/generate_payload.py --binutils-prefix aarch64-linux-gnu- --eg /path/to/zf-c301.eg.bin
 
 # in the Fenestra checkout
-mkdir -p modules/zf-topbatt && cp /path/to/zf-topbatt/src/* modules/zf-topbatt/
+mkdir -p modules/zf-topbatt && cp /path/to/zf-topscreen/src/* modules/zf-topbatt/
 python3 host/build_sdk_module.py modules/zf-topbatt/module.c \
     --id zf-topbatt --target zf-c301 --output-dir build/zf-topbatt
 ```
@@ -209,9 +209,10 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | zf-qemu, panel segments for `FL`, ` 7`, `--`, `42`, `63` (from forced mailbox values and forced battery readings 100 / 7 / 63); battery 255 ignored | passed |
 | zf-qemu, "Aperture (stock)": display returns to `5.6` with its decimal point | passed |
 | zf-qemu, remembered choice: menu change writes `zftb0000.sel`; after a power cycle it is applied before the hooks are installed; newest of 7 files wins; after a module restart the RAM copy wins | passed |
-| zf-qemu, burst speed (build before the shots-left mode, same burst code): the MCU drew `--` (S), ` 5`, ` 7` (CL), `7.0`, `7.8` (CH), `14` (CH extended), `7.0` (CH extended + HLG), `15` (C15), `30` (C30); self-timer delays 2 / 5 / 10 / 20 s flash; menu Burst → Battery → Burst wrote `m=1` and `m=2`; a `m=2` file is applied at start. The firmware recomputes the shutter-in-use value, so the EFCS and electronic rows are covered by the host test | passed |
+| zf-qemu, burst speed: the MCU drew `--` (S and unknown values), ` 1`, ` 5`, ` 7` (CL), `7.0`, `7.8` (CH), `11`, `14` (CH extended NEF / JPEG), `7.0`, `7.8` (CH extended + HLG), `15` (C15), `30` (C30); self-timer delays 2 / 5 / 10 / 20 s flash; a `m=2` file is applied at start. The firmware recomputes the shutter-in-use value, so the EFCS and electronic rows are covered by the host test | passed |
 | zf-qemu, shots-left inputs: with RAW the settings store held 87 shots left / buffer 43 and the rear counter showed `87` / `r043`; with JPEG fine 246 / 50 and `246` / `r050`; the half-press byte followed the shutter's half-press contact | passed |
-| zf-qemu, shots-left mode end to end (panel text, half-press → buffer, `m=3` file) | in progress |
+| zf-qemu, shots left: the MCU drew `0.1` for 87 shots, `43` (buffer) while the shutter's half-press contact was held and `0.1` again after release; forced counts 1,234 → `1.2`, 12,345 → `12`, 0 → the blank phase of the flashing `0.0` | passed |
+| zf-qemu, menu: Burst → Battery → Burst → Shots left wrote `m=1`, `m=2`, `m=3` | passed |
 | Nikon Zf C 3.01 with Fenestra (real camera), battery mode | passed |
 | Burst speed and shots left on a real camera | not yet tested |
 

@@ -1,9 +1,9 @@
 <p align="right"><a href="README.md">English</a> | <b>简体中文</b></p>
 
-# zf-topbatt — 在尼康 Zf 顶部显示屏上显示电量、连拍速度和剩余张数
+# zf-topscreen — 在尼康 Zf 顶部显示屏上显示电量、连拍速度和剩余张数
 
-一个用于 **尼康 Zf（固件 C 3.01）** 的 [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` 模块。
-Zf 机身顶部的两位数段码显示屏平时显示光圈值。这个模块让你选择改为显示什么：
+一个用于 **尼康 Zf（固件 C 3.01）** 的 [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` 模块
+（模块文件 `zf-topbatt.wlm`，模块 id `zf-topbatt`）。Zf 机身顶部的两位数段码显示屏平时显示光圈值。这个模块让你选择改为显示什么：
 
 | 模式（菜单 **Top display**） | 顶部显示屏显示的内容 | 示例 |
 |---|---|---|
@@ -161,7 +161,7 @@ DRAM 代码区（`0x4127E000`）：
 python3 tools/generate_payload.py --binutils-prefix aarch64-linux-gnu- --eg /path/to/zf-c301.eg.bin
 
 # 在 Fenestra 源码目录中
-mkdir -p modules/zf-topbatt && cp /path/to/zf-topbatt/src/* modules/zf-topbatt/
+mkdir -p modules/zf-topbatt && cp /path/to/zf-topscreen/src/* modules/zf-topbatt/
 python3 host/build_sdk_module.py modules/zf-topbatt/module.c \
     --id zf-topbatt --target zf-c301 --output-dir build/zf-topbatt
 ```
@@ -186,9 +186,10 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | zf-qemu，显示屏段码 `FL`、` 7`、`--`、`42`、`63`（来自强制写入的邮箱值和强制电量读数 100 / 7 / 63）；读数 255 被忽略 | 通过 |
 | zf-qemu，"Aperture (stock)"：显示屏恢复为带小数点的 `5.6` | 通过 |
 | zf-qemu，记住选择：菜单更改写入 `zftb0000.sel`；关机重启后在安装挂钩前应用；7 个文件中最新的一个生效；模块重启后内存副本优先 | 通过 |
-| zf-qemu，连拍速度（加入剩余张数模式之前的版本，连拍代码相同）：MCU 绘制出 `--`（S）、` 5`、` 7`（CL）、`7.0`、`7.8`（CH）、`14`（CH 扩展）、`7.0`（CH 扩展 + HLG）、`15`（C15）、`30`（C30）；自拍延迟 2 / 5 / 10 / 20 秒闪烁；菜单 连拍 → 电量 → 连拍 写入 `m=1` 和 `m=2`；启动时应用 `m=2` 文件。固件会重新计算当前快门的值，因此电子前帘和电子快门的行由主机测试覆盖 | 通过 |
+| zf-qemu，连拍速度：MCU 绘制出 `--`（S 和未知值）、` 1`、` 5`、` 7`（CL）、`7.0`、`7.8`（CH）、`11`、`14`（CH 扩展 NEF / JPEG）、`7.0`、`7.8`（CH 扩展 + HLG）、`15`（C15）、`30`（C30）；自拍延迟 2 / 5 / 10 / 20 秒闪烁；启动时应用 `m=2` 文件。固件会重新计算当前快门的值，因此电子前帘和电子快门的行由主机测试覆盖 | 通过 |
 | zf-qemu，剩余张数的输入：RAW 时设置存储中为剩余 87 张 / 缓存 43，背屏计数器显示 `87` / `r043`；JPEG 精细时为 246 / 50，显示 `246` / `r050`；半按字节跟随快门半按触点 | 通过 |
-| zf-qemu，剩余张数模式端到端（显示屏文字、半按 → 缓存、`m=3` 文件） | 进行中 |
+| zf-qemu，剩余张数：87 张时 MCU 绘制出 `0.1`；按住快门半按触点时显示 `43`（缓存），松开后恢复 `0.1`；强制张数 1,234 → `1.2`，12,345 → `12`，0 → 闪烁 `0.0` 的空白相 | 通过 |
+| zf-qemu，菜单：连拍 → 电量 → 连拍 → 剩余张数 写入 `m=1`、`m=2`、`m=3` | 通过 |
 | 尼康 Zf C 3.01 + Fenestra（真机），电量模式 | 通过 |
 | 真机上的连拍速度和剩余张数 | 尚未测试 |
 
