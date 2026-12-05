@@ -1,3 +1,5 @@
+<p align="right"><b>English</b> | <a href="top-display.zh-CN.md">简体中文</a></p>
+
 # Nikon Zf C 3.01 top display: how it is driven
 
 Notes behind zf-topbatt. Addresses are EXPEED virtual addresses in the C 3.01 EG image (load base
