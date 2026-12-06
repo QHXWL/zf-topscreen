@@ -69,7 +69,65 @@ int main(void) {
     flash_off = 0; shots("0 -> 0.0 (flash on)", 0, 0, 0, 0,0,1);
     flash_off = 1; shots("0 -> blank (flash off)", 0, 0, 0, B,B,0); flash_off = 0;
     shots("half buf 43", 87, 43, 0x01000000u, 4,3,0); shots("half buf 7", 87, 7, 0x01000000u, B,7,0);
-    shots("half buf 0", 87, 0, 0x01000000u, B,0,0); shots("half buf 120 -> 99", 87, 120, 0x01000000u, 9,9,0);
+    /* buffer <= 99: steady (not flashing even if flash_off were set) */
+    { static const uint32_t steady[] = { 0u, 1u, 99u };
+      static const unsigned exp_l[] = { 0xffu, 0xffu, 9u };
+      static const unsigned exp_r[] = { 0u, 1u, 9u };
+      for (size_t i = 0; i < 3; ++i) {
+          char lbl[32];
+          burst_rd[SH_REMAIN] = 87u; burst_rd[SH_BUFFER] = steady[i]; burst_rd[SH_HALF] = 0x01000000u;
+          uint32_t c = shots_from_reads();
+          snprintf(lbl, sizeof(lbl), "half buf %u steady flag", steady[i]);
+          ok1(lbl, !shots_should_flash(c));
+          flash_off = 0u; snprintf(lbl, sizeof(lbl), "half buf %u on", steady[i]); chk(lbl, mailbox_shots(c), exp_l[i], exp_r[i], 0);
+          flash_off = 1u; snprintf(lbl, sizeof(lbl), "half buf %u steady", steady[i]); chk(lbl, mailbox_shots(c), exp_l[i], exp_r[i], 0);
+      }
+      flash_off = 0u; }
+    /* buffer > 99: "99" flashing */
+    { static const uint32_t over[] = { 100u, 150u, 225u, 999u };
+      for (size_t i = 0; i < 4; ++i) {
+          char lbl[32];
+          burst_rd[SH_REMAIN] = 87u; burst_rd[SH_BUFFER] = over[i]; burst_rd[SH_HALF] = 0x01000000u;
+          uint32_t c = shots_from_reads();
+          snprintf(lbl, sizeof(lbl), "half buf %u flash flag", over[i]);
+          ok1(lbl, shots_should_flash(c));
+          flash_off = 0u; snprintf(lbl, sizeof(lbl), "half buf %u -> 99 on", over[i]); chk(lbl, mailbox_shots(c), 9,9,0);
+          flash_off = 1u; snprintf(lbl, sizeof(lbl), "half buf %u -> blank off", over[i]); chk(lbl, mailbox_shots(c), B,B,0);
+      }
+      flash_off = 0u; }
+    /* transitions: 100 -> 99 -> 100, release to remain, and mode switching / stop */
+    { disp_mode = DISP_SHOTS;
+      burst_rd[SH_REMAIN] = 1234u; burst_rd[SH_HALF] = 0x01000000u;
+      burst_rd[SH_BUFFER] = 100u; shots_code = shots_from_reads(); flash_off = 1u;
+      chk("trans 100 blank", mailbox_wanted(), B,B,0);
+      burst_rd[SH_BUFFER] = 99u; shots_code = shots_from_reads();
+      if (!shots_should_flash(shots_code)) flash_off = 0u;
+      ok1("trans 100->99 clears flash", flash_off == 0u && !shots_should_flash(shots_code));
+      chk("trans 99 steady", mailbox_wanted(), 9,9,0);
+      burst_rd[SH_BUFFER] = 100u; shots_code = shots_from_reads();
+      if (!shots_should_flash(shots_code)) flash_off = 0u;
+      ok1("trans 99->100 resumes flash", shots_should_flash(shots_code) && flash_off == 0u);
+      chk("trans 100 on", mailbox_wanted(), 9,9,0);
+      flash_off ^= 1u; chk("trans 100 off", mailbox_wanted(), B,B,0);
+      burst_rd[SH_HALF] = 0u; shots_code = shots_from_reads();
+      if (!shots_should_flash(shots_code)) flash_off = 0u;
+      ok1("release clears flash", flash_off == 0u && !shots_should_flash(shots_code));
+      chk("release -> 1.2", mailbox_wanted(), 1,2,1);
+      /* mode switching out of flashing buffer */
+      burst_rd[SH_HALF] = 0x01000000u; burst_rd[SH_BUFFER] = 150u;
+      shots_code = shots_from_reads(); flash_off = 1u;
+      disp_mode = DISP_APERTURE; flash_off = 0u;
+      ok1("switch to aperture -> TABR", mailbox_wanted() == (uint64_t)ZF_TOPBATT_MAGIC_RESTORE && flash_off == 0u);
+      disp_mode = DISP_SHOTS; flash_off = 1u;
+      disp_mode = DISP_BATTERY; battery_pct = 84u; flash_off = 0u;
+      chk("switch to battery -> 84", mailbox_wanted(), 8,4,0);
+      disp_mode = DISP_SHOTS; flash_off = 1u;
+      disp_mode = DISP_BURST; burst_code = 140u; flash_off = 0u;
+      chk("switch to burst -> 14", mailbox_wanted(), 1,4,0);
+      disp_mode = DISP_SHOTS; flash_off = 1u;
+      stopping = 0u; mach_handle = 0u; begin_stop(1000u);
+      ok1("begin_stop clears flash", stopping == 1u && flash_off == 0u);
+      stopping = 0u; disp_mode = DISP_BATTERY; }
     shots("other bytes only", 1234, 43, 0x00ffffffu, 1,2,1); shots("unread remain", UINT32_MAX, 43, 0, D,D,0);
     shots("half unread -> remain", 5600, 43, UINT32_MAX, 5,6,1);
     /* one zfts.sel: remove paths, migration from numbered files */

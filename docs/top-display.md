@@ -131,7 +131,8 @@ byte from the HUD state:
 In zf-qemu (RAW, H+) these read 87 / 43 and the rear counter showed `87` / `r043`; with JPEG fine
 246 / 50 and `246` / `r050`. The half-press byte followed MCU pin PG1 (release-half contact).
 Below 10,000 the mailbox asks for the dot (`x.y`), from 10,000 not. 1–199 shots give `0.1`;
-0 shots alternate `0.0` with two blanks every 0.5 s.
+0 shots alternate `0.0` with two blanks every 0.5 s. Buffer counts above 99 alternate `99` with
+two blanks every 0.5 s.
 
 ## Decimal-point attribute
 

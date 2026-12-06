@@ -37,7 +37,7 @@
  * y = 100s, rounded down: 1234 -> 1.2; 1..199 -> 0.1, never 0.0 while a shot is left; 0 ->
  * "0.0" flashing); from 10000 two digits without the point (12345 -> 12, max 99).
  * The point (burst x.y and shots x.y) is the only one the module lights; the stub gives it the digits' attribute. While the shutter is half-pressed: the buffer ("r" count) as a whole
- * number, 1 digit = 1 shot (blank + digit below 10, max 99). Inputs: Data Store #2666 remaining
+ * number, 1 digit = 1 shot (blank + digit below 10; above 99: "99" flashing). Inputs: Data Store #2666 remaining
  * shots (0x0A03E5C6AC), #2668 buffer (0x0A03E5C6B4), and the half-press byte of the live HUD
  * state 0x0A0341C9B0 + 0x3F, the byte the rear counter formatter (0x4042BCF0) tests to switch
  * from the remaining count to "r%03d" of +0x1C8.
@@ -312,11 +312,18 @@ static uint32_t shots_from_reads(void) {
     return r[SH_REMAIN];
 }
 
+static int shots_should_flash(uint32_t code) {
+    return code == 0u || ((code & SHOTS_BUFFER) != 0u && (code & 0xffffu) > 99u);
+}
+
 static uint64_t mailbox_shots(uint32_t code) {
     if (code == SHOTS_NONE) return mailbox_chars(CH_DASH, CH_DASH, 0u);
     if (code & SHOTS_BUFFER) {
         uint32_t b = code & 0xffffu;
-        if (b > 99u) b = 99u;
+        if (b > 99u) {
+            if (flash_off) return mailbox_chars(CH_BLANK, CH_BLANK, 0u);
+            b = 99u;
+        }
         return mailbox_chars(b >= 10u ? b / 10u : CH_BLANK, b % 10u, 0u);   /* 1 digit = 1 shot */
     }
     /* Mailbox [6] != 0: dot on; the stub lights it with the digits' own attribute. */
@@ -464,6 +471,7 @@ static void stop_continue(uint64_t now) {
 
 static void begin_stop(uint64_t now) {
     stopping = 1u;
+    flash_off = 0u;
     if (file_handle && files_handle) { stage = ST_STOP_CLOSE_FILE; return; }   /* never leave a file open */
     stop_continue(now);
 }
@@ -677,7 +685,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
                 FxUiEvent ev;
                 for (uint32_t i = 0u; i < sizeof(ev); ++i) ((uint8_t *)&ev)[i] = reply.data[i];
                 if (ev.event == FX_INPUT_CHANGE && ev.control == UI_MODE_ID && ev.value < DISP_COUNT && !preflight_err) {
-                    if (disp_mode != ev.value) { selram_pending = 1u; save_pending = files_handle != 0u; }
+                    if (disp_mode != ev.value) { selram_pending = 1u; save_pending = files_handle != 0u; flash_off = 0u; }
                     disp_mode = ev.value;
                     next_poll_ms = 0u;                  /* apply at once */
                 } else if (ev.event == FX_INPUT_ACTIVATE && ev.control == UI_STATUS_ID) {
@@ -706,7 +714,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
                 old = shots_code;
                 shots_code = shots_from_reads();
                 old = old != shots_code;
-                if (shots_code != 0u) flash_off = 0u;
+                if (!shots_should_flash(shots_code)) flash_off = 0u;
             } else {
                 old = burst_code;
                 burst_code = burst_from_reads();
@@ -744,7 +752,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
         if (!preflight_err && hooks_live() == ZF_TOPBATT_HOOK_COUNT && now >= next_poll_ms) {
             next_poll_ms = now + (disp_mode == DISP_SHOTS ? POLL_SHOTS_MS : POLL_MS);
             if (disp_mode == DISP_BURST || disp_mode == DISP_SHOTS) {
-                const int flashing = disp_mode == DISP_BURST ? (burst_code & BURST_TIMER) != 0u : shots_code == 0u;
+                const int flashing = disp_mode == DISP_BURST ? (burst_code & BURST_TIMER) != 0u : shots_should_flash(shots_code);
                 if (flashing && now >= flash_ms) { flash_ms = now + FLASH_MS; flash_off ^= 1u; }
                 burst_idx = 0u;
                 stage = ST_BURST_READ;
