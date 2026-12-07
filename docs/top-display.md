@@ -87,6 +87,7 @@ stock C 3.01 EG and in the Fenestra cores.
 | #322 tone mode | `0x0A03E4AF48` | 0 SDR, 1 HLG |
 | #906 c2 self-timer delay | `0x0A03E4E7F8` | 0 / 1 / 2 / 3 = 2 / 5 / 10 / 20 s |
 | #156 RAW bit depth (`0x0600040A`, no Zf menu) | `0x0A03E4AB2C` | 1 14-bit (default), 0 12-bit (set in H+ by zf-burst) |
+| #2445 effective Photo flicker reduction (`0x1F6E`) | `0x0A03E5C378` | 0 off/inactive (default), 1 active (mechanical / EFCS when *Photo flicker reduction* `#193` `0x0600042F` is On) |
 
 In CH and CH extended the module also reads the frame interval the firmware uses, from the
 interval table in `.data` at `0x0A02B71FD0`: 3 rows (shutter in use) × {CH, CH extended} ×
@@ -102,7 +103,10 @@ column. Stock values:
 
 At the stock value (or a value outside 20–2000 ms) the module shows the manual's rate for that
 cell; otherwise it shows 1000 / ms (zf-burst writes 66 or 62 ms into the 12-bit CH extended
-words: `15`, `16`). HLG uses the CH columns, as the camera does.
+words: `15`, `16`). When `#2445` is `1` (effective *Photo flicker reduction* active) in mechanical
+or EFCS CH extended, rates above `15` fps are capped to `15` because AC brightness-peak sync
+quantizes mechanical/EFCS releases to `8 × 8.33 ms = 66.7 ms` (15.0 fps) at 60 Hz mains (and slower
+at 50 Hz). HLG uses the CH columns, as the camera does.
 
 The PTP still-capture-mode getter (`0x4085ADD0`, table `0x43ECF424`) reads the same three
 release-mode items. The d6 *Shutter type* setting itself is item #1135 (`0x0A03E4EBDC`: 0

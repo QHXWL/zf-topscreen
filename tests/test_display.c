@@ -19,7 +19,7 @@ static void chk(const char *name, uint64_t mb, unsigned l, unsigned r, unsigned 
 }
 static void burst(const char *n, uint32_t rel, uint32_t tim, uint32_t sub, uint32_t cl, uint32_t sh,
                   uint32_t raw, uint32_t tone, uint32_t dly, unsigned l, unsigned r, unsigned dot) {
-    uint32_t v[BR_COUNT] = { rel, tim, sub, cl, sh, raw, tone, dly, 1u, 0u };   /* stock 14-bit NEF */
+    uint32_t v[BR_COUNT] = { rel, tim, sub, cl, sh, raw, tone, dly, 1u, 0u, 0u };   /* stock 14-bit NEF, flicker off */
     for (int i = 0; i < BR_COUNT; ++i) burst_rd[i] = v[i];
     { uint32_t e, c, w; burst_rd[BR_IV] = burst_cell(&e, &c, &w) ? ch_stock_ms[e][c][w] : 0u; }   /* stock table */
     flash_off = 0; chk(n, mailbox_burst(burst_from_reads()), l, r, dot);
@@ -28,12 +28,16 @@ static void shots(const char *n, uint32_t rem, uint32_t buf, uint32_t half, unsi
     burst_rd[SH_REMAIN] = rem; burst_rd[SH_BUFFER] = buf; burst_rd[SH_HALF] = half;
     chk(n, mailbox_shots(shots_from_reads()), l, r, dot);
 }
-/* CH / CH extended with a given RawAdBits and interval word. tone: 0 SDR, (sub 2 + HLG via name) */
-static void live(const char *n, uint32_t sub, uint32_t sh, uint32_t raw, uint32_t adbits, uint32_t iv,
-                 unsigned l, unsigned r, unsigned dot) {
-    uint32_t v[BR_COUNT] = { 1u, 0u, sub, 0u, sh, raw, strstr(n, "HLG") ? 1u : 0u, 0u, adbits, iv };
+/* CH / CH extended with a given RawAdBits, flicker-reduction state and interval word. tone: 0 SDR, (sub 2 + HLG via name) */
+static void live_flk(const char *n, uint32_t sub, uint32_t sh, uint32_t raw, uint32_t adbits, uint32_t flk, uint32_t iv,
+                     unsigned l, unsigned r, unsigned dot) {
+    uint32_t v[BR_COUNT] = { 1u, 0u, sub, 0u, sh, raw, strstr(n, "HLG") ? 1u : 0u, 0u, adbits, flk, iv };
     for (int i = 0; i < BR_COUNT; ++i) burst_rd[i] = v[i];
     flash_off = 0; chk(n, mailbox_burst(burst_from_reads()), l, r, dot);
+}
+static void live(const char *n, uint32_t sub, uint32_t sh, uint32_t raw, uint32_t adbits, uint32_t iv,
+                 unsigned l, unsigned r, unsigned dot) {
+    live_flk(n, sub, sh, raw, adbits, 0u, iv, l, r, dot);
 }
 static void ok1(const char *n, int c) { if (!c) { ++fails; printf("FAIL %s\n", n); } else printf("ok   %s\n", n); }
 int main(void) {
@@ -57,6 +61,15 @@ int main(void) {
     live("H+ NEF 14-bit stock 11", 2,0,1,1, 89, 1,1,0); live("H+ elec NEF 12-bit 15", 2,2,1,0, 66, 1,5,0);
     live("H+ efcs NEF 12-bit 62 ms 16", 2,1,1,0, 62, 1,6,0); live("CH NEF 12-bit mech 7.8", 1,0,1,0, 128, 7,8,1);
     live("H+ iv unread -> manual", 2,0,1,0, UINT32_MAX, 1,4,0); live("H+ 12-bit HLG -> CH 7.8", 2,0,1,0, 128, 7,8,1);
+    /* Photo flicker reduction (#2445, 0x1F6E = 1) caps mechanical / EFCS H+ above 15 fps to 15; electronic unaffected */
+    live_flk("H+ mech 62 ms flk on -> 15", 2,0,1,0, 1u, 62, 1,5,0);
+    live_flk("H+ efcs 62 ms flk on -> 15", 2,1,1,0, 1u, 62, 1,5,0);
+    live_flk("H+ mech 50 ms flk on -> 15", 2,0,1,0, 1u, 50, 1,5,0);
+    live_flk("H+ elec 62 ms flk on -> 16", 2,2,1,0, 1u, 62, 1,6,0);
+    live_flk("H+ mech 66 ms flk on -> 15", 2,0,1,0, 1u, 66, 1,5,0);
+    live_flk("H+ mech 71 ms flk on -> 14", 2,0,1,0, 1u, 71, 1,4,0);
+    live_flk("H+ mech 14b 89 ms flk -> 11", 2,0,1,1, 1u, 89, 1,1,0);
+    live_flk("H+ mech 62 ms flk unread 16", 2,0,1,0, UINT32_MAX, 62, 1,6,0);
     { burst_rd[BR_TONE] = 1u; burst_rd[BR_SUB] = 2u; burst_rd[BR_SHUT] = 0u; burst_rd[BR_RAW] = 1u; burst_rd[BR_ADBITS] = 0u;
       chk("H+ HLG iv addr = CH 12-bit row 0", burst_iv_addr() == IV_TABLE_VA ? mailbox_chars(1,4,0) : 0u, 1,4,0); burst_rd[BR_TONE] = 0u;
       burst_rd[BR_SHUT] = 1u; chk("H+ efcs 12-bit iv addr", burst_iv_addr() == IV_TABLE_VA + 16u + 8u ? mailbox_chars(1,4,0) : 0u, 1,4,0);

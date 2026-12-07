@@ -27,11 +27,14 @@
  * rates); C15 15; C30 30. S shows "--". Self-timer: the c2 delay (2 / 5 / 10 / 20), flashing.
  * CH / CH extended follow the camera's own frame-interval table (.data 0x0A02B71FD0) and NEF bit depth (RawAdBits #156): NEF
  * shot at 12 bit (zf-burst in H+) shows the JPEG rate, and an interval changed by zf-burst (66 / 62 ms) shows 15 / 16.
+ * When effective Photo flicker reduction (#2445, 0x1F6E) is on in mechanical / EFCS H+, rates above 15 fps are capped to 15
+ * (AC brightness-peak sync quantizes 62 ms to 8 x 8.33 ms = 66.7 ms at 60 Hz mains, or slower at 50 Hz).
  * Inputs are C3.01 Data Store u32 items (static descriptors 0x43DC37C8 + index * 0x18, same
  * index and RAM address in stock and the Fenestra cores): release mode #88, self-timer #89,
  * continuous sub-mode #2373 (0 CL, 1 CH, 2 CH+, 3 C30, 6 C15), CL speed #913 (fps - 1),
  * shutter in use #2565 (0 mechanical, 1 EFCS, 2 electronic), RAW recorded #2357,
- * tone mode #322 (1 HLG), self-timer delay #906 (0..3 = 2 / 5 / 10 / 20 s), RAW bit depth #156 (0x0A03E4AB2C).
+ * tone mode #322 (1 HLG), self-timer delay #906 (0..3 = 2 / 5 / 10 / 20 s), RAW bit depth #156 (0x0A03E4AB2C),
+ * effective Photo flicker reduction #2445 (0x0A03E5C378, 1 = on).
  *
  * Shots left: remaining shots in thousands, "x.y" with the decimal point always on (x = 1000s,
  * y = 100s, rounded down: 1234 -> 1.2; 1..199 -> 0.1, never 0.0 while a shot is left; 0 ->
@@ -93,13 +96,14 @@ static const uint64_t shots_addr[SH_COUNT] = {
 #define SHOTS_BUFFER    0x80000000u                /* | buffer count (half-press) */
 
 /* Burst inputs: C3.01 Data Store u32 items (see the header comment). */
-/* BR_ADBITS: eDSID_Setting_RawAdBits (#156, 1 = 14-bit RAW, 0 = 12-bit; zf-burst sets 0 in H+). BR_IV: the live CH / CH
- * extended frame interval (ms) the camera uses for these settings, read last; its address depends on the reads before it. */
-enum { BR_REL = 0u, BR_TIMER, BR_SUB, BR_CL, BR_SHUT, BR_RAW, BR_TONE, BR_DELAY, BR_ADBITS, BR_IV, BR_COUNT };
+/* BR_ADBITS: eDSID_Setting_RawAdBits (#156, 1 = 14-bit RAW, 0 = 12-bit; zf-burst sets 0 in H+).
+ * BR_FLICKER: derived effective Photo flicker reduction (#2445, 0x1F6E, 1 = on for mechanical / EFCS).
+ * BR_IV: the live CH / CH extended frame interval (ms) the camera uses for these settings, read last; its address depends on the reads before it. */
+enum { BR_REL = 0u, BR_TIMER, BR_SUB, BR_CL, BR_SHUT, BR_RAW, BR_TONE, BR_DELAY, BR_ADBITS, BR_FLICKER, BR_IV, BR_COUNT };
 static const uint64_t burst_addr[BR_COUNT] = {
     UINT64_C(0x0a03e4a87c), UINT64_C(0x0a03e4a880), UINT64_C(0x0a03e5c250), UINT64_C(0x0a03e4e814),
     UINT64_C(0x0a03e5c568), UINT64_C(0x0a03e5c204), UINT64_C(0x0a03e4af48), UINT64_C(0x0a03e4e7f8),
-    UINT64_C(0x0a03e4ab2c), 0u
+    UINT64_C(0x0a03e4ab2c), UINT64_C(0x0a03e5c378), 0u
 };
 /* CH / CH extended, fps x 10: [extended][column: 0 = 12-bit (JPEG/HEIF, or 12-bit NEF), 1 = 14-bit NEF][shutter]. */
 static const uint16_t ch_fps10[2][2][3] = {
@@ -277,8 +281,11 @@ static uint32_t burst_from_reads(void) {
         uint32_t e, c, w;
         if (!burst_cell(&e, &c, &w)) return BURST_NONE;
         const uint32_t ms = r[BR_IV];
-        if (ms == ch_stock_ms[e][c][w] || ms < 20u || ms > 2000u) return ch_fps10[e][c][w];   /* stock or unreadable */
-        return 10000u / ms;                                          /* changed (zf-burst): 62 ms -> 16, 66 ms -> 15 */
+        uint32_t fps10 = (ms == ch_stock_ms[e][c][w] || ms < 20u || ms > 2000u) ? ch_fps10[e][c][w] : 10000u / ms;
+        /* Effective Photo flicker reduction (#2445, 0x1F6E = 1) syncs mechanical / EFCS releases to AC peaks
+         * (120 Hz at 60 Hz mains = 8.33 ms -> 8 x 8.33 = 66.7 ms = 15 fps ceiling). */
+        if (e == 1u && w < 2u && r[BR_FLICKER] == 1u && fps10 > 150u) fps10 = 150u;
+        return fps10;
     }
     case 6u: return 150u;
     case 3u: return 300u;
