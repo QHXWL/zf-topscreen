@@ -2,9 +2,6 @@
 
 # zf-topscreen — battery, burst speed and shots left on the Nikon Zf top display
 
-> [!NOTE]
-> **Unified 11-module suite:** This module is now also included in the unified **[QHXWL/zf-mods](https://github.com/QHXWL/zf-mods)** repository (`v0.1.0`+), alongside N-RAW / Open Gate, ProRes RAW, ProRes 422, Log3G10 / S-Log3, Anamorphic Desqueeze, and all other Nikon Zf C 3.01 Fenestra modules in one combined release.
-
 A [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` module for the **Nikon Zf, firmware C 3.01**
 (module file `zf-topscreen.wlm`, module id `zf-topscreen`; earlier versions were called `zf-topbatt`). The Zf's two-digit segment display on top of the camera normally shows the aperture. This module
 lets you choose what it shows instead:

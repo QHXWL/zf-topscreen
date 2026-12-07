@@ -2,9 +2,6 @@
 
 # zf-topscreen — 在尼康 Zf 顶部显示屏上显示电量、连拍速度和剩余张数
 
-> [!NOTE]
-> **11 模块统一发布仓库：** 本模块现已收录于统一仓库 **[QHXWL/zf-mods](https://github.com/QHXWL/zf-mods)**（`v0.1.0`+），与 N-RAW / Open Gate、ProRes RAW、ProRes 422、Log3G10 / S-Log3、变形宽银幕反挤压及全部尼康 Zf C 3.01 Fenestra 模块同包发布。
-
 一个用于 **尼康 Zf（固件 C 3.01）** 的 [Fenestra](https://github.com/WonderLantern/Fenestra) `.wlm` 模块
 （模块文件 `zf-topscreen.wlm`，模块 id `zf-topscreen`；早期版本名为 `zf-topbatt`）。Zf 机身顶部的两位数段码显示屏平时显示光圈值。这个模块让你选择改为显示什么：
 
