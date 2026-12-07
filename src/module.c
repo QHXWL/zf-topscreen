@@ -26,9 +26,9 @@
  * JPEG-HEIF 7.8 / 9.4 / 10; CH extended NEF 11 / 11 / 8.3, JPEG-HEIF 14 / 14 / 15 (HLG: CH
  * rates); C15 15; C30 30. S shows "--". Self-timer: the c2 delay (2 / 5 / 10 / 20), flashing.
  * CH / CH extended follow the camera's own frame-interval table (.data 0x0A02B71FD0) and NEF bit depth (RawAdBits #156): NEF
- * shot at 12 bit (zf-burst in H+) shows the JPEG rate, and an interval changed by zf-burst (66 / 62 ms) shows 15 / 16.
+ * shot at 12 bit (zf-burst in H+) shows the JPEG rate, and an interval changed by zf-burst (66 / 62 / 58 ms) shows 15 / 16 / 17.
  * When effective Photo flicker reduction (#2445, 0x1F6E) is on in mechanical / EFCS H+, rates above 15 fps are capped to 15
- * (AC brightness-peak sync quantizes 62 ms to 8 x 8.33 ms = 66.7 ms at 60 Hz mains, or slower at 50 Hz).
+ * (AC brightness-peak sync quantizes 62 / 58 ms to 8 x 8.33 ms = 66.7 ms at 60 Hz mains, or slower at 50 Hz).
  * Inputs are C3.01 Data Store u32 items (static descriptors 0x43DC37C8 + index * 0x18, same
  * index and RAM address in stock and the Fenestra cores): release mode #88, self-timer #89,
  * continuous sub-mode #2373 (0 CL, 1 CH, 2 CH+, 3 C30, 6 C15), CL speed #913 (fps - 1),

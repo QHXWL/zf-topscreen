@@ -70,13 +70,13 @@ manual:
   speeds or when the buffer fills.
 - With [zf-burst](https://github.com/QHXWL/zf-burst-precapture), CH and CH extended follow the camera's live
   settings instead of the fixed table: H+ with 12-bit NEF shows `14` (the JPEG column, since the NEF
-  is 12-bit), and with zf-burst's *H+ speed* set to 15 or 16 fps it shows `15` or `16`. The module
-  reads the RAW bit depth and the frame interval the firmware is using (1000 / interval in ms); when
-  the interval is Nikon's own value it shows the manual's rate, as above.
+  is 12-bit), and with zf-burst's *H+ speed* set to 15, 16, or 17 fps (`66 / 62 / 58 ms`) it shows
+  `15`, `16`, or `17`. The module reads the RAW bit depth and the frame interval the firmware is using
+  (1000 / interval in ms); when the interval is Nikon's own value it shows the manual's rate, as above.
 - With *Photo flicker reduction* On in mechanical or EFCS H+, rates above 15 fps (such as zf-burst's
-  16 fps) are capped to `15` on the display, because AC brightness-peak sync quantizes 62 ms to
-  `8 × 8.33 ms = 66.7 ms` (15.0 fps) at 60 Hz mains (and slower at 50 Hz; turn *Photo flicker
-  reduction* Off for full 16 fps). Electronic shutter (silent mode) is unaffected.
+  16 or 17 fps) are capped to `15` on the display, because AC brightness-peak sync quantizes 62 / 58 ms
+  to `8 × 8.33 ms = 66.7 ms` (15.0 fps) at 60 Hz mains (and slower at 50 Hz; turn *Photo flicker
+  reduction* Off for full 16–17 fps). Electronic shutter (silent mode) is unaffected.
 - A setting the module does not recognise shows `--`.
 
 ### Shots left (K)
@@ -237,7 +237,7 @@ cc -std=c11 -w -I src -I /path/to/Fenestra/include -o test_display tests/test_di
 | v0.2.0 on a real camera: burst and shots-left values right, but the decimal point stayed dark (`7.0` read as `70`); fixed in v0.3.0 by giving the point the digits' attribute | found on camera |
 | v0.3.0 (zf-topscreen) on a real camera: decimal point lit | passed |
 | zf-qemu, v0.3.1 burst speed: the MCU drew `7.0` (CH NEF), `7.8` (CH JPEG), `7.0` / `7.8` (CH extended + HLG) with the point; ` 1`, ` 5`, ` 7` (CL), `11`, `14`, `15`, `30` and `--` unchanged | passed |
-| Host unit test, v0.4.0–v0.5.2 live rate & flicker reduction: 12-bit NEF in H+ with intervals 71 / 66 / 62 ms → `14` / `15` / `16`; JPEG at 62 ms → `16`; 14-bit NEF at 89 ms → `11`; electronic shutter at 66 ms and EFCS at 62 ms → `15` / `16`; CH 12-bit at 128 ms → `7.8`; effective *Photo flicker reduction* On (`#2445 = 1`) caps mechanical / EFCS H+ 62 ms / 50 ms to `15`, leaves electronic shutter 62 ms at `16`, and fails safe when unread; unread or out-of-range interval → the manual's rate; HLG; interval address for every shutter / column | passed |
+| Host unit test, v0.4.0–v0.5.2 live rate & flicker reduction: 12-bit NEF in H+ with intervals 71 / 66 / 62 / 58 ms → `14` / `15` / `16` / `17`; JPEG at 62 / 58 ms → `16` / `17`; 14-bit NEF at 89 ms → `11`; electronic shutter at 66 ms and EFCS at 62 / 58 ms → `15` / `16` / `17`; CH 12-bit at 128 ms → `7.8`; effective *Photo flicker reduction* On (`#2445 = 1`) caps mechanical / EFCS H+ 62 / 58 / 50 ms to `15`, leaves electronic shutter 62 / 58 ms at `16` / `17`, and fails safe when unread; unread or out-of-range interval → the manual's rate; HLG; interval address for every shutter / column | passed |
 | zf-qemu, v0.5.0 one save file: `zfts0000.sel` (`m=1`) and `zfts0001.sel` (`m=2`), no `zfts.sel` → Burst speed applied (display `15` with zf-burst at 15 fps), card afterwards holds `ZFTS.SEL` (`m=2`) and no numbered files | passed |
 | Host unit test, v0.5.0: remove paths fit the 64-byte buffer; numbered files only → save `zfts.sel` and delete them; `zfts.sel` present → keep it, delete numbered; without remove or `card.files` nothing is deleted | passed |
 | zf-qemu, v0.4.0 with zf-burst v0.2.0 (*H+ speed* 16 fps), H+ with NEF: zf-burst set 12-bit and wrote 62 ms to the three 12-bit CH extended words; the module read bit depth 0 and showed `16` from the first poll on | passed |

@@ -102,8 +102,8 @@ column. Stock values:
 | electronic | 100 | 152 | 66 | 120 |
 
 At the stock value (or a value outside 20–2000 ms) the module shows the manual's rate for that
-cell; otherwise it shows 1000 / ms (zf-burst writes 66 or 62 ms into the 12-bit CH extended
-words: `15`, `16`). When `#2445` is `1` (effective *Photo flicker reduction* active) in mechanical
+cell; otherwise it shows 1000 / ms (zf-burst writes 66, 62 or 58 ms into the 12-bit CH extended
+words: `15`, `16`, `17`). When `#2445` is `1` (effective *Photo flicker reduction* active) in mechanical
 or EFCS CH extended, rates above `15` fps are capped to `15` because AC brightness-peak sync
 quantizes mechanical/EFCS releases to `8 × 8.33 ms = 66.7 ms` (15.0 fps) at 60 Hz mains (and slower
 at 50 Hz). HLG uses the CH columns, as the camera does.
